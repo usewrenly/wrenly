@@ -1,7 +1,7 @@
 "use client";
 // Reviews a destination and saves one provider connection with a stable retry identity.
 import { useEffect, useRef, useState } from "react";
-import { HardDriveIcon, CloudIcon, SlidersHorizontalIcon } from "lucide-react";
+import { HardDriveIcon, CloudIcon, SlidersHorizontalIcon, TerminalIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -10,16 +10,25 @@ import {
   type CatalogEntry,
   type CatalogResult,
 } from "@/lib/models/provider-settings";
-type Source = "ollama" | "catalog" | "custom";
+type Source = "ollama" | "local-cli" | "catalog" | "custom";
+type LocalCliChoice = "codex" | "claude" | "gemini";
+const LOCAL_CLI_OPTIONS: ReadonlyArray<{ id: LocalCliChoice; title: string; subtitle: string }> = [
+  { id: "codex", title: "Codex CLI (ChatGPT)", subtitle: "Uses your host `codex login` ChatGPT session" },
+  { id: "claude", title: "Claude Code CLI", subtitle: "Uses your host `claude` CLI login session" },
+  { id: "gemini", title: "Gemini CLI", subtitle: "Uses your host `gemini` CLI login session" },
+];
 const SEARCH_DELAY_MS = 300;
 const PAGE_SIZE = 20;
 /** Guides explicit provider creation without persisting credentials in the browser. */
 export function AddProvider({
+  localCliEnabled = false,
   onSaved,
 }: {
+  localCliEnabled?: boolean;
   onSaved: (createdId?: string) => void;
 }): React.JSX.Element {
   const [source, setSource] = useState<Source>("ollama");
+  const [cliTool, setCliTool] = useState<LocalCliChoice>("codex");
   const [query, setQuery] = useState("");
   const [offset, setOffset] = useState(0);
   const [catalog, setCatalog] = useState<CatalogResult | null>(null);
@@ -140,14 +149,21 @@ export function AddProvider({
                 label: label.trim() || "Ollama",
                 ...(token ? { token } : {}),
               }
-            : {
-                ...common,
-                source,
-                endpoint,
-                label,
-                kind,
-                ...(token ? { token } : {}),
-              };
+            : source === "local-cli"
+              ? {
+                  ...common,
+                  source,
+                  tool: cliTool,
+                  ...(label.trim() ? { label: label.trim() } : {}),
+                }
+              : {
+                  ...common,
+                  source,
+                  endpoint,
+                  label,
+                  kind,
+                  ...(token ? { token } : {}),
+                };
       const created = await providerSettingsRequest(
         "/api/models/connections",
         "POST",
@@ -192,6 +208,7 @@ export function AddProvider({
         {(
           [
             ["ollama", "Local · Ollama"],
+            ["local-cli", "Local · CLI"],
             ["catalog", "Hosted provider"],
             ["custom", "Custom endpoint"],
           ] as const
@@ -207,6 +224,8 @@ export function AddProvider({
           >
             {value === "ollama" ? (
               <HardDriveIcon size={20} aria-hidden="true" />
+            ) : value === "local-cli" ? (
+              <TerminalIcon size={20} aria-hidden="true" />
             ) : value === "catalog" ? (
               <CloudIcon size={20} aria-hidden="true" />
             ) : (
@@ -216,9 +235,11 @@ export function AddProvider({
             <small>
               {value === "ollama"
                 ? "Models on your server"
-                : value === "catalog"
-                  ? "Find a hosted service"
-                  : "Use a compatible gateway"}
+                : value === "local-cli"
+                  ? "Codex, Claude or Gemini"
+                  : value === "catalog"
+                    ? "Find a hosted service"
+                    : "Use a compatible gateway"}
             </small>
           </Button>
         ))}
@@ -368,6 +389,50 @@ export function AddProvider({
           }}
           className="space-y-4"
         >
+          {source === "local-cli" && (
+            <div className="space-y-3 text-sm text-[var(--color-text-2)]">
+              {!localCliEnabled ? (
+                <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)] p-3.5 text-sm">
+                  <p className="font-medium text-[var(--color-text-1)]">
+                    Local CLI providers are turned off on this instance
+                  </p>
+                  <p className="mt-1 text-xs leading-relaxed">
+                    Add{" "}
+                    <code>WRENLY_LOCAL_CLI_PROVIDERS_ENABLED=true</code> to
+                    your root <code>.env</code> and restart Wrenly to enable
+                    personal host CLI logins (<code>codex</code>,{" "}
+                    <code>claude</code>, or <code>gemini</code>).
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <p className="text-xs leading-relaxed">
+                    Uses the personal CLI login already configured on the Wrenly
+                    host (no API key is stored). Intended for owner-operated
+                    instances; generated apps still run strictly inside Docker.
+                  </p>
+                  <label className="block space-y-2 text-sm text-[var(--color-text-1)]">
+                    <span>Host CLI tool</span>
+                    <select
+                      className="w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-2"
+                      value={cliTool}
+                      disabled={busy}
+                      onChange={(event) => {
+                        setCliTool(event.target.value as LocalCliChoice);
+                        resetRequest();
+                      }}
+                    >
+                      {LOCAL_CLI_OPTIONS.map((option) => (
+                        <option key={option.id} value={option.id}>
+                          {option.title} — {option.subtitle}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </>
+              )}
+            </div>
+          )}
           {source === "ollama" && (
             <div className="space-y-2 text-sm text-[var(--color-text-2)]">
               <p>
@@ -405,11 +470,13 @@ export function AddProvider({
               placeholder={
                 source === "ollama"
                   ? "Ollama"
-                  : (selected?.provider.name ?? "My model service")
+                  : source === "local-cli"
+                    ? (LOCAL_CLI_OPTIONS.find((item) => item.id === cliTool)?.title ?? "Local CLI")
+                    : (selected?.provider.name ?? "My model service")
               }
             />
           </label>
-          {source !== "catalog" && (
+          {source !== "catalog" && source !== "local-cli" && (
             <label className="block space-y-2 text-sm">
               <span>
                 {source === "ollama"
@@ -453,26 +520,31 @@ export function AddProvider({
               </select>
             </label>
           )}
-          <label className="block space-y-2 text-sm">
-            <span>API token {source !== "catalog" && "(if required)"}</span>
-            <Input
-              type="password"
-              autoComplete="new-password"
-              value={token}
-              maxLength={8192}
-              disabled={busy}
-              required={source === "catalog"}
-              onChange={(event) => {
-                setToken(event.target.value);
-                resetRequest();
-              }}
-            />
-            <span className="block text-xs text-[var(--color-text-3)]">
-              Encrypted on this Wrenly instance. Saved tokens are never
-              displayed again. Members use this connection&apos;s quota.
-            </span>
-          </label>
-          <Button type="submit" disabled={busy || saved}>
+          {source !== "local-cli" && (
+            <label className="block space-y-2 text-sm">
+              <span>API token {source !== "catalog" && "(if required)"}</span>
+              <Input
+                type="password"
+                autoComplete="new-password"
+                value={token}
+                maxLength={8192}
+                disabled={busy}
+                required={source === "catalog"}
+                onChange={(event) => {
+                  setToken(event.target.value);
+                  resetRequest();
+                }}
+              />
+              <span className="block text-xs text-[var(--color-text-3)]">
+                Encrypted on this Wrenly instance. Saved tokens are never
+                displayed again. Members use this connection&apos;s quota.
+              </span>
+            </label>
+          )}
+          <Button
+            type="submit"
+            disabled={busy || saved || (source === "local-cli" && !localCliEnabled)}
+          >
             {saved ? "Connection saved" : busy ? "Saving…" : "Save connection"}
           </Button>
         </form>

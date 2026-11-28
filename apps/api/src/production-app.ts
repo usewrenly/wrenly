@@ -117,6 +117,7 @@ export function createProductionApp(
     saveDefault: (actorId, input) => saveInstanceModelDefault(db, actorId, input),
     resolve: id => resolveSavedProviderConnection(db, id, environment.WRENLY_DATA_DIR),
     destination: resolveProviderDestination, probe: readProviderModelList,
+    localCliEnabled: environment.WRENLY_LOCAL_CLI_PROVIDERS_ENABLED === 'true',
   })
   const invitationConfig = { secret: environment.WRENLY_AUTH_SECRET, apiUrl: environment.WRENLY_APP_URL, webUrl: environment.WRENLY_WEB_URL }
   const buildHandlers = createBuildHttpHandlers({

@@ -11,7 +11,7 @@ import { skillGuidanceMessage, SKILL_AUTHORITY, type SkillGuidance } from "@wren
 
 import OpenAI from 'openai'
 import { LARAVEL_SKELETON } from './skeleton'
-import { createInferenceFetch } from '@wrenly/inference'
+import { createCliInferenceFetch, createInferenceFetch, isLocalCliTool } from '@wrenly/inference'
 import { parseEditInput, parseEditCompletion, EditContractError, type EditOutput } from '@wrenly/inference'
 import { EDIT_SYSTEM_PROMPT } from './edit-prompt'
 
@@ -42,9 +42,18 @@ export type AgentOutput = {
 const inferenceBaseUrl = process.env.WRENLY_MODEL_BASE_URL ?? 'http://localhost:11434/v1'
 const inferenceScope = process.env.WRENLY_MODEL_NETWORK_SCOPE
 if (inferenceScope !== undefined && inferenceScope !== 'local' && inferenceScope !== 'cloud') throw new Error('WRENLY_MODEL_NETWORK_SCOPE must be local or cloud.')
+const inferenceTimeoutMs = Number(process.env.WRENLY_MODEL_TIMEOUT_SECONDS ?? '180') * 1000
+const inferenceProtocol = process.env.WRENLY_MODEL_PROTOCOL
+const cliTool = process.env.WRENLY_MODEL_CLI_TOOL
+if (inferenceProtocol === 'local-cli' && !isLocalCliTool(cliTool)) {
+  throw new Error('WRENLY_MODEL_CLI_TOOL must name an allowlisted local CLI tool.')
+}
 const client = new OpenAI({
   maxRetries: 0,
-  fetch: createInferenceFetch({ baseUrl: inferenceBaseUrl, timeoutMs: Number(process.env.WRENLY_MODEL_TIMEOUT_SECONDS ?? '180') * 1000, kind: inferenceScope ?? (new URL(inferenceBaseUrl).protocol === 'http:' ? 'local' : 'cloud') }),
+  fetch:
+    inferenceProtocol === 'local-cli' && isLocalCliTool(cliTool)
+      ? createCliInferenceFetch({ tool: cliTool, timeoutMs: inferenceTimeoutMs })
+      : createInferenceFetch({ baseUrl: inferenceBaseUrl, timeoutMs: inferenceTimeoutMs, kind: inferenceScope ?? (new URL(inferenceBaseUrl).protocol === 'http:' ? 'local' : 'cloud') }),
   baseURL: process.env.WRENLY_MODEL_BASE_URL ?? 'http://localhost:11434/v1',
   apiKey: process.env.WRENLY_MODEL_API_KEY ?? 'ollama',
 })

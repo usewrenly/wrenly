@@ -50,6 +50,7 @@ const ApiEnvironmentSchema = z.object({
   WRENLY_PREVIEW_GATEWAY_PORT: z.coerce.number().int().min(1).max(65535).default(3003),
   WRENLY_API_HOST: z.string().min(1).default('127.0.0.1'),
   WRENLY_MODEL_TIMEOUT_SECONDS: z.coerce.number().int().min(30).max(600).default(180),
+  WRENLY_LOCAL_CLI_PROVIDERS_ENABLED: z.enum(['true', 'false']).default('false'),
   WRENLY_API_PORT: z.coerce.number().int().min(1).max(65535).default(3002),
   WRENLY_SANDBOX_MEMORY_LIMIT: z.string().regex(/^[1-9]\d*[kmg]?$/i).refine((value) => {
     const unit = value.slice(-1).toLowerCase()
