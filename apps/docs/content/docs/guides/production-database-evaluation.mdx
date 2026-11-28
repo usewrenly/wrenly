@@ -20,9 +20,9 @@ The complete topology runs on one Linux host:
 
 | Component | Role | Single-host location |
 | --- | --- | --- |
-| **Wrenly control DB** | Stores Wrenly accounts, projects, and build logs | Existing PostgreSQL instance on port `65432` |
-| **Production app DB server** | Hosts isolated app databases over TLS | Separate Docker container on port `5434` |
-| **Deployment target** | Coolify host running published containers | Local host (`127.0.0.1`) over SSH |
+| **Wrenly control DB** | Stores Wrenly accounts, projects, and build logs | Existing PostgreSQL instance (`65433` via `@wrenly/cli`, `65432` via dev compose) |
+| **Production app DB server** | Hosts isolated app databases over TLS | Separate Docker container bound to private IP `10.0.0.1:5434` (`pg.wrenly.internal`) |
+| **Deployment target** | Coolify host running published containers | Local Linux host via private hostname (`host.docker.internal` / `host.wrenly.internal` → `10.0.0.1`) over SSH |
 | **Runtime broker & ingress** | Enforces Unix-socket DB access and ingress isolation | Local Docker images built from this repository |
 
 Because `@wrenly/cli` does not run `sudo`, alter system SSH configuration, or provision external
@@ -32,13 +32,13 @@ disposable test projects while this feature remains **Experimental**.
 ## Step 1 · Build local runtime images
 
 Complete [Set up publishing](/docs/guides/publishing-setup) (Gitea, local registry on `5001`,
-and Coolify) first, then build the required images and `@wrenly/api` from the repository root:
+and Coolify) first, then build the required images and `@wrenly/api` from your installation root:
 
 ```bash
 docker build -t wrenly/postgres-runtime:17 packages/sandbox/images/postgres
 docker build -t wrenly/database-socket:1 packages/sandbox/images/database-socket
 docker build -t wrenly/database-socket:2 packages/sandbox/images/database-socket
-docker build -t wrenly/deployment-ingress:1 packages/sandbox/images/deployment-ingress
+docker build -t wrenly/deployment-ingress:1 -f packages/sandbox/images/deployment-ingress/Dockerfile packages/sandbox
 bun run --filter @wrenly/api build
 ```
 
@@ -49,8 +49,8 @@ bun run prepare-production-images --confirm-private-upload
 ```
 
 Copy the three environment variables printed by the command into your root `.env`
-(`WRENLY_PRODUCTION_BROKER_IMAGE_ID`, `WRENLY_DEPLOYMENT_INGRESS_IMAGE_ID`, and
-`WRENLY_DEPLOYMENT_INGRESS_IMAGE`).
+(`WRENLY_PRODUCTION_BROKER_IMAGE_ID`, `WRENLY_PRODUCTION_INGRESS_IMAGE_ID`, and
+`WRENLY_PRODUCTION_INGRESS_IMAGE`).
 
 ## Step 2 · Install the host runtime helper
 
@@ -74,29 +74,40 @@ sudo chmod 0755 /usr/local/bin/wrenly-runtime-host
 sudo chown root:root /usr/local/bin/wrenly-runtime-host /usr/local/lib/wrenly/runtime-host.js
 ```
 
-> If deploying to a separate remote host instead of `127.0.0.1`, copy `runtime-host.js`, load
+> If deploying to a separate remote host instead of the local private address, copy `runtime-host.js`, load
 > `docker save wrenly/database-socket:2` onto that host, and confirm its `docker image inspect`
 > ID matches `WRENLY_PRODUCTION_BROKER_IMAGE_ID`.
 
-## Step 3 · Start an isolated TLS PostgreSQL 17 server
+## Step 3 · Configure private hostnames and start a TLS PostgreSQL 17 server
 
-Production app databases require a dedicated PostgreSQL 17 server with TLS enabled (never
-Wrenly's control database). For single-host evaluation, start an isolated container on port `5434`
-with a self-signed certificate:
+Wrenly requires private dotted DNS hostnames that resolve to RFC 1918 private addresses (loopback
+addresses such as `127.0.0.1` are refused for Production targets). For single-host evaluation, add
+private aliases pointing to `10.0.0.1` in `/etc/hosts` (keeping `10.0.0.1` routable on loopback):
+
+```bash
+sudo ip addr add 10.0.0.1/32 dev lo 2>/dev/null || true
+grep -q "pg.wrenly.internal" /etc/hosts || \
+  echo "10.0.0.1 pg.wrenly.internal host.wrenly.internal host.docker.internal" | sudo tee -a /etc/hosts
+```
+
+Now create the self-signed TLS certificate (matching `pg.wrenly.internal` and `10.0.0.1`), set
+`postgres:17` UID `999` ownership on `server.key`, and start the isolated database container on
+host port `5434` (which maps to PostgreSQL's internal port `5432`):
 
 ```bash
 mkdir -p .local/prod-pg/certs
 openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
   -keyout .local/prod-pg/certs/server.key \
   -out .local/prod-pg/certs/server.crt \
-  -subj "/CN=127.0.0.1" \
-  -addext "subjectAltName=IP:127.0.0.1,DNS:localhost"
-chmod 600 .local/prod-pg/certs/server.key
+  -subj "/CN=pg.wrenly.internal" \
+  -addext "subjectAltName=DNS:pg.wrenly.internal,IP:10.0.0.1"
+sudo chown 999:999 .local/prod-pg/certs/server.key
+sudo chmod 600 .local/prod-pg/certs/server.key
 chmod 644 .local/prod-pg/certs/server.crt
 
 docker run -d --name wrenly-eval-app-pg \
   --restart unless-stopped \
-  -p 127.0.0.1:5434:5432 \
+  -p 10.0.0.1:5434:5432 \
   -e POSTGRES_USER=wrenly_admin \
   -e POSTGRES_PASSWORD=EVAL_ADMIN_PASS_CHANGE_ME \
   -e POSTGRES_DB=postgres \
@@ -108,12 +119,12 @@ docker run -d --name wrenly-eval-app-pg \
 ```
 
 > If you already run a separate private PostgreSQL 17 instance with TLS, skip Step 3 and supply
-> its host, port, admin credentials, and CA certificate in Step 5. Never target Wrenly's own
-> control database.
+> its private DNS hostname, port, admin credentials, and CA certificate in Step 5. Never target
+> Wrenly's own control database.
 
 ## Step 4 · Enable flags in `.env`
 
-Add these flags to your root `.env` and restart Wrenly (`bun dev` or `@wrenly/cli start`):
+Add these flags to your root `.env` and restart Wrenly (`bun dev` or `bunx @wrenly/cli stop && bunx @wrenly/cli start`):
 
 ```dotenv
 WRENLY_PREVIEW_ENABLED=true
@@ -124,19 +135,23 @@ WRENLY_PRODUCTION_DATABASES_ENABLED=true
 
 ## Step 5 · Register the server and host in Settings → Connections
 
-Sign in as the instance owner and open **Settings → Connections**:
+Sign in as the instance owner and open **Settings → Connections → Publishing & Deploy**:
 
 1. **Production database server:**
-   - **Host:** `127.0.0.1` (or your private PostgreSQL hostname)
-   - **Port:** `5434`
-   - **Admin credentials:** `wrenly_admin` and the password set in Step 3
-   - **CA certificate:** contents of `.local/prod-pg/certs/server.crt`
-   - Click **Save & verify** and confirm verified status.
-2. **Deployment host (Coolify target):**
-   - Select the matching Coolify server (`localhost`)
-   - **SSH host:** `127.0.0.1`, **SSH user:** local Linux account with Docker permissions
-   - **Ed25519 host key** (`ssh-keyscan -t ed25519 127.0.0.1`) and an authorized private SSH key
-   - Click **Save & verify** and confirm verified status.
+   - **Private server hostname:** `pg.wrenly.internal`
+   - **Port:** `5434` (the host port mapped to PostgreSQL's internal `5432`)
+   - **Maintenance database:** `postgres`
+   - **Management role / password:** `wrenly_admin` and the password set in Step 3
+   - **Certificate authority:** contents of `.local/prod-pg/certs/server.crt`
+   - Check the confirmation box, click **Save and check connection**, and wait for **Verified**.
+2. **Deployment host (Coolify server):**
+   - **Private deployment hostname:** `host.docker.internal` (or `host.wrenly.internal` — must match the Coolify server address in Coolify)
+   - **Port:** `22`
+   - **Coolify server ID:** your `WRENLY_COOLIFY_SERVER_UUID`
+   - **SSH user:** your local Linux account with Docker permissions
+   - **Verified Ed25519 host public key:** first `ssh-ed25519 AAAA...` key printed by `ssh-keyscan -t ed25519 10.0.0.1`
+   - **OpenSSH private key:** private key whose `.pub` counterpart is in `~/.ssh/authorized_keys` on that host
+   - Check the confirmation box, click **Save and check connection**, and wait for **Verified**.
 
 ## Step 6 · Verify end-to-end with an application
 
