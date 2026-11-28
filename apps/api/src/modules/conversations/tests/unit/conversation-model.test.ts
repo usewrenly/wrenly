@@ -62,22 +62,32 @@ describe("bounded conversation inference", () => {
     expect(result.type).toBe("clarify");
     expect(calls).toBe(1);
   });
-  test("provider rejection is sanitized and never retried", async () => {
+  test("provider rejection is sanitized, categorized by HTTP status, and never retried", async () => {
     let calls = 0;
-    await expect(
-      inferConversationDecision(
-        input,
-        provider,
-        new AbortController().signal,
-        transport(async () => {
-          calls++;
-          return new Response("server-only-secret private stack trace", {
-            status: 500,
-          });
-        }),
-      ),
-    ).rejects.toThrow("provider rejected");
-    expect(calls).toBe(1);
+    let status = 500;
+    const mock = transport(async () => {
+      calls++;
+      return new Response("server-only-secret private stack trace", {
+        status,
+      });
+    });
+    for (const [code, expected] of [
+      [500, "temporarily unavailable"],
+      [429, "rate-limited"],
+      [402, "insufficient credits"],
+      [401, "saved credentials"],
+      [400, "provider rejected"],
+    ] as const) {
+      status = code;
+      try {
+        await inferConversationDecision(input, provider, new AbortController().signal, mock);
+        throw new Error(`Expected HTTP ${code} failure`);
+      } catch (error) {
+        expect(String(error)).toContain(expected);
+        expect(String(error)).not.toContain("server-only-secret");
+      }
+    }
+    expect(calls).toBe(5);
   });
   test("rejects malformed JSON, unsupported actions and incomplete responses", async () => {
     for (const result of [
