@@ -1,5 +1,9 @@
 import { expect, test } from "bun:test";
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { runCli } from "../src/index";
+import { resolveDefaultDirectory } from "../src/install/state";
 import type { Probes, Report } from "../src/contracts";
 function probes(): Probes {
   return {
@@ -179,5 +183,56 @@ test("--preset expands capabilities cleanly and rejects conflicts or unsupported
     ["doctor", "--preset", "minimal"],
   ]) {
     expect(await runCli(args, () => {}, probes())).toBe(2);
+  }
+});
+
+test("resolveDefaultDirectory detects cwd or cwd/wrenly installations before falling back to ~/wrenly", async () => {
+  const root = await mkdtemp(join(tmpdir(), "wrenly-cli-detect-"));
+  try {
+    const fakeHome = join(root, "home");
+    const emptyDir = join(root, "empty");
+    await mkdir(emptyDir, { recursive: true });
+    expect(resolveDefaultDirectory(emptyDir, fakeHome)).toBe(
+      join(fakeHome, "wrenly"),
+    );
+
+    const directDir = join(root, "direct");
+    await mkdir(join(directDir, ".wrenly"), { recursive: true });
+    await writeFile(join(directDir, ".wrenly", "install.json"), "{}");
+    expect(resolveDefaultDirectory(directDir, fakeHome)).toBe(directDir);
+
+    const parentDir = join(root, "parent");
+    await mkdir(join(parentDir, "wrenly", ".wrenly"), { recursive: true });
+    await writeFile(join(parentDir, "wrenly", ".wrenly", "install.json"), "{}");
+    expect(resolveDefaultDirectory(parentDir, fakeHome)).toBe(
+      join(parentDir, "wrenly"),
+    );
+
+    let seenDefault = "";
+    const spyDefault = probes();
+    spyDefault.destination = async (dir) => {
+      seenDefault = dir;
+      return "absent";
+    };
+    expect(await runCli(["plan", "--json"], () => {}, spyDefault, directDir)).toBe(0);
+    expect(seenDefault).toBe(directDir);
+
+    let seenExplicit = "";
+    const spyExplicit = probes();
+    spyExplicit.destination = async (dir) => {
+      seenExplicit = dir;
+      return "absent";
+    };
+    expect(
+      await runCli(
+        ["plan", "--json", "--directory", "/tmp/explicit-wrenly"],
+        () => {},
+        spyExplicit,
+        directDir,
+      ),
+    ).toBe(0);
+    expect(seenExplicit).toBe("/tmp/explicit-wrenly");
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
 });
