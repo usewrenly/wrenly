@@ -45,7 +45,7 @@ export async function admitProductionProvision(database: Connection, principal: 
     const encryptionKey = await key(database, directory);
     const identity = createHash("sha256").update(JSON.stringify([projectId, principal.userId, input, target])).digest("hex");
     return database.transaction(async tx => {
-      await lockDatabaseQueues(tx);
+      await lockDatabaseQueues(tx, { wait: true });
       await owner(tx, projectId, principal, input.expectedRevision);
       const [previous] = await tx.select().from(productionDatabaseProvisions).where(and(eq(productionDatabaseProvisions.actorId, principal.userId), eq(productionDatabaseProvisions.requestId, input.requestId)));
       if (previous) {
@@ -70,7 +70,7 @@ export async function admitProductionProvision(database: Connection, principal: 
 /** A timed-out creation is never automatically claimed again. */
 export async function claimProductionProvision(database: Connection): Promise<ProvisionClaim | null> {
   return database.transaction(async tx => {
-    await lockDatabaseQueues(tx);
+    await lockDatabaseQueues(tx, { wait: true });
     await tx.update(productionDatabaseProvisions).set({ status: "needs_review", errorCode: "creation_interrupted" }).where(and(eq(productionDatabaseProvisions.status, "creating"), lte(productionDatabaseProvisions.leaseExpiresAt, new Date())));
     const [row] = await tx.select().from(productionDatabaseProvisions).where(and(eq(productionDatabaseProvisions.mode, "provider"), eq(productionDatabaseProvisions.status, "queued"))).orderBy(asc(productionDatabaseProvisions.createdAt)).limit(1).for("update", { skipLocked: true });
     if (!row) return null;
@@ -96,7 +96,7 @@ async function claimed(tx: Transaction, claim: ProvisionClaim): Promise<Row> {
 export async function beginProductionProviderEffect(database: Connection, claim: ProvisionClaim, directory: string): Promise<{ resourceId: string; operationId: string; placement: z.infer<typeof Placement>; credential: z.infer<typeof Credential> }> {
   const encryptionKey = await key(database, directory);
   return accessContext.run({ principal: claim.principal }, () => database.transaction(async tx => {
-    await lockDatabaseQueues(tx);
+    await lockDatabaseQueues(tx, { wait: true });
     const row = await claimed(tx, claim);
     if (row.effectStartedAt) throw new AppDatabaseError(409, "Creation was already attempted. Inspect its saved provider identity instead of repeating it.");
     const credential = Credential.parse(JSON.parse(decryptDatabaseSecret(row.secrets, encryptionKey, scope(row))));
@@ -109,7 +109,7 @@ export async function beginProductionProviderEffect(database: Connection, claim:
 export async function finishProductionProviderEffect(database: Connection, claim: ProvisionClaim, remoteUuid: string | null): Promise<ProvisionReceipt> {
   if (remoteUuid !== null && !/^[a-zA-Z0-9_-]{1,100}$/.test(remoteUuid)) throw new AppDatabaseError(400, "Invalid provider identity.");
   return accessContext.run({ principal: claim.principal }, () => database.transaction(async tx => {
-    await lockDatabaseQueues(tx);
+    await lockDatabaseQueues(tx, { wait: true });
     const row = await claimed(tx, claim);
     if (!row.effectStartedAt) throw new AppDatabaseError(409, "No saved creation intent exists.");
     const [saved] = await tx.update(productionDatabaseProvisions).set({ status: remoteUuid ? "created" : "needs_review", remoteUuid, errorCode: remoteUuid ? null : "creation_unconfirmed", acknowledgedAt: remoteUuid ? new Date() : null, claimToken: null, leaseExpiresAt: null }).where(eq(productionDatabaseProvisions.id, row.id)).returning();

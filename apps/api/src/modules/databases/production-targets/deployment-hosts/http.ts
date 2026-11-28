@@ -10,6 +10,23 @@ import type { AccessPrincipal } from "../../../auth/access/access-context";
 import { readDatabaseActionInput } from "../../http/action-input";
 const UUID = z.uuid();
 const MAX_BODY_BYTES = 24 * 1024;
+function describeRuntimeHostZodError(error: z.ZodError): string {
+  const path = error.issues[0]?.path.join(".") ?? "";
+  if (path === "target.host")
+    return "Use a private DNS hostname (for example host.wrenly.internal), not an IP address like 127.0.0.1.";
+  if (path === "target.port")
+    return "Enter an SSH port number between 1 and 65535.";
+  if (path === "target.user")
+    return "Enter a valid lowercase Linux SSH username.";
+  if (path === "target.hostKey")
+    return "Paste a valid Ed25519 host public key starting with ssh-ed25519.";
+  if (path === "serverId") return "Enter a valid Coolify server ID.";
+  if (path === "privateKey")
+    return "Paste a valid OpenSSH private key block.";
+  if (path === "confirmTarget")
+    return "Check the confirmation box before saving.";
+  return "Review the connection fields and explicit confirmation.";
+}
 const HEADERS = {
   "Cache-Control": "private, no-store",
   Vary: "Cookie",
@@ -111,10 +128,7 @@ export function createRuntimeHostHttpHandlers(
       });
     } catch (error) {
       if (error instanceof z.ZodError)
-        return fail(
-          400,
-          "Review the connection fields and explicit confirmation.",
-        );
+        return fail(400, describeRuntimeHostZodError(error));
       const status =
         error instanceof Error && "status" in error ? error.status : undefined;
       if (status === 403 || status === 404)

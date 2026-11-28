@@ -79,7 +79,7 @@ export async function claimMaintenance(
   z.uuid().parse(deploymentId);
   z.uuid().parse(revision);
   return database.transaction(async (tx) => {
-    await lockDatabaseQueues(tx);
+    await lockDatabaseQueues(tx, { wait: true });
     const grant = await authority(tx, deploymentId, revision);
     const previous = await tx
       .select()
@@ -177,7 +177,7 @@ export async function advanceMaintenance(
   acknowledgementId?: string,
 ): Promise<MaintenanceAttempt> {
   return database.transaction(async (tx) => {
-    await lockDatabaseQueues(tx);
+    await lockDatabaseQueues(tx, { wait: true });
     const journal = await held(tx, claim),
       now = new Date();
     const next =
@@ -203,7 +203,7 @@ export async function renewMaintenance(
   claim: MaintenanceClaim,
 ): Promise<void> {
   await database.transaction(async (tx) => {
-    await lockDatabaseQueues(tx);
+    await lockDatabaseQueues(tx, { wait: true });
     const journal = await held(tx, claim),
       now = new Date();
     await tx
@@ -224,7 +224,7 @@ export async function recordMaintenanceExpiry(
   claim: MaintenanceClaim,
 ): Promise<void> {
   await database.transaction(async (tx) => {
-    await lockDatabaseQueues(tx);
+    await lockDatabaseQueues(tx, { wait: true });
     const [row] = await tx
       .select()
       .from(productionRuntimeMaintenanceAttempts)
@@ -257,7 +257,7 @@ export async function lockMaintenanceClaim(
   tx: Transaction,
   claim: MaintenanceClaim,
 ): Promise<{ grant: ProductionMaintenanceGrant; attempt: MaintenanceAttempt }> {
-  await lockDatabaseQueues(tx);
+  await lockDatabaseQueues(tx, { wait: true });
   const attempt = await held(tx, claim);
   const grant = await authority(
     tx,

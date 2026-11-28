@@ -114,7 +114,7 @@ export async function admitProductionSetup(
       encryptionKey,
     );
     return database.transaction(async (tx) => {
-      await lockDatabaseQueues(tx);
+      await lockDatabaseQueues(tx, { wait: true });
       await owner(tx, projectId, principal, input.expectedRevision);
       const [replay] = await tx
         .select()
@@ -232,7 +232,7 @@ export async function claimProductionSetup(
   database: Connection,
 ): Promise<ProductionSetupClaim | null> {
   return database.transaction(async (tx) => {
-    await lockDatabaseQueues(tx);
+    await lockDatabaseQueues(tx, { wait: true });
     await tx
       .update(productionDatabaseSetups)
       .set({ status: "needs_review", errorCode: "verification_interrupted" })
@@ -352,7 +352,7 @@ export async function finishProductionSetupCheck(
 ): Promise<ProductionSetupReceipt> {
   return context(claim.principal, () =>
     database.transaction(async (tx) => {
-      await lockDatabaseQueues(tx);
+      await lockDatabaseQueues(tx, { wait: true });
       const [snapshot] = await tx
         .select()
         .from(productionDatabaseSetups)
@@ -437,7 +437,7 @@ export async function acknowledgeInterruptedProductionCheck(
   const input = InterruptedCheckAcknowledgement.parse(raw);
   z.uuid().parse(projectId);
   return context(principal, () => database.transaction(async (tx) => {
-    await lockDatabaseQueues(tx);
+    await lockDatabaseQueues(tx, { wait: true });
     await owner(tx, projectId, principal, input.expectedRevision);
     const [saved] = await tx.select().from(productionDatabaseSetups).where(and(
       eq(productionDatabaseSetups.projectId, projectId),
