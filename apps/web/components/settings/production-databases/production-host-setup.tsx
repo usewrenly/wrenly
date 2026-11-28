@@ -121,6 +121,10 @@ export function ProductionHostSetup({
     let storedRequest = false;
     try {
       const fields = new FormData(form);
+      const rawPrivateKey = String(fields.get("privateKey") ?? "")
+        .replace(/\r\n/g, "\n")
+        .trim();
+      const privateKey = rawPrivateKey ? `${rawPrivateKey}\n` : "";
       const value = ProductionRuntimeHostInput.parse({
         requestId: crypto.randomUUID(),
         expectedConnectionId: state?.connectionId ?? null,
@@ -132,7 +136,7 @@ export function ProductionHostSetup({
           user: String(fields.get("user") ?? "").trim(),
           hostKey: String(fields.get("hostKey") ?? "").trim(),
         },
-        privateKey: String(fields.get("privateKey") ?? ""),
+        privateKey,
       });
       sessionStorage.setItem(storageKey, value.requestId);
       setPending(value.requestId);

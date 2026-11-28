@@ -59,6 +59,12 @@ export async function resolveRuntimeHostAddresses(
     if (cancelled) deadline.removeEventListener("abort", cancelled);
   }
 }
+/** Normalizes browser/CRLF OpenSSH private key input so OpenSSH always receives LF and a trailing newline. */
+export function normalizeOpenSshPrivateKey(privateKey: string): string {
+  const normalized = privateKey.replace(/\r\n/g, "\n").trim();
+  return normalized ? `${normalized}\n` : "";
+}
+
 /** Never retries an unknown remote result. The caller owns durable intent, reply validation and recovery. */
 export async function executeRuntimeHostRequest(input: {
   target: ProductionRuntimeHostTarget;
@@ -80,12 +86,13 @@ export async function executeRuntimeHostRequest(input: {
   try {
     const target = ProductionRuntimeHostTarget.parse(input.target);
     const payload = JSON.stringify(input.request);
+    const normalizedKey = normalizeOpenSshPrivateKey(input.privateKey);
     if (
       !payload ||
       Buffer.byteLength(payload) > MAX_REQUEST_BYTES ||
-      Buffer.byteLength(input.privateKey) > MAX_KEY_BYTES ||
-      !/^-----BEGIN OPENSSH PRIVATE KEY-----\n[\s\S]+\n-----END OPENSSH PRIVATE KEY-----\s*$/.test(
-        input.privateKey,
+      Buffer.byteLength(normalizedKey) > MAX_KEY_BYTES ||
+      !/^-----BEGIN OPENSSH PRIVATE KEY-----\n[\s\S]+\n-----END OPENSSH PRIVATE KEY-----\n$/.test(
+        normalizedKey,
       )
     )
       throw new Error("Invalid host helper request.");
@@ -106,7 +113,7 @@ export async function executeRuntimeHostRequest(input: {
     directory = await mkdtemp(join(tmpdir(), "wrenly-runtime-host-"));
     const keyPath = join(directory, "key"),
       knownPath = join(directory, "known_hosts");
-    await writeFile(keyPath, input.privateKey, { mode: 0o600, flag: "wx" });
+    await writeFile(keyPath, normalizedKey, { mode: 0o600, flag: "wx" });
     await writeFile(
       knownPath,
       `${target.port === 22 ? address : `[${address}]:${target.port}`} ${target.hostKey}\n`,
