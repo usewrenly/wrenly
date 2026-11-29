@@ -47,6 +47,7 @@ import { resolveInferenceSelection } from './modules/models/selection/saved-prov
 import { createProviderConfigurationHandlers } from './modules/models/configuration/provider-configuration-http'
 import { createOpenRouterPkceService } from './modules/models/oauth/openrouter-pkce'
 import { createOpenRouterOAuthHandlers } from './modules/models/oauth/openrouter-pkce-http'
+import { createModelSettingsHandlers } from './modules/models/settings/model-settings-http'
 import { createProviderConfigurationService } from './modules/models/configuration/provider-configuration-service'
 import { assertProviderConfigurationOwner, listProviderConnections, getInstanceModelDefault, createProviderConnection, updateProviderConnection, deleteProviderConnection, saveInstanceModelDefault, resolveSavedProviderConnection } from './modules/models/configuration/provider-connection-store'
 import { resolveProviderDestination } from './modules/models/transport/provider-destination'
@@ -163,6 +164,7 @@ export function createProductionApp(
       transcription: createTranscriptionHttpHandlers({ webUrl: environment.WRENLY_WEB_URL, userId: getUserId, adapter: transcription }),
       providerConfiguration: createProviderConfigurationHandlers({ webUrl: environment.WRENLY_WEB_URL, session: getUserId, service: providerConfiguration }),
       openRouterOAuth: createOpenRouterOAuthHandlers({ webUrl: environment.WRENLY_WEB_URL, session: getUserId, service: openRouterPkce }),
+      modelSettings: createModelSettingsHandlers({ webUrl: environment.WRENLY_WEB_URL, dataDirectory: environment.WRENLY_DATA_DIR, userId: getUserId, defaultTimeoutSeconds: environment.WRENLY_MODEL_TIMEOUT_SECONDS }),
       catalog: createCatalogHandlers({ webUrl: environment.WRENLY_WEB_URL, session: getUserId, catalog: () => getAvailableCatalog(db), refresh: actorId => refreshProviderCatalog(db, actorId) }),
       attachments,
       profilePictures: createProfilePictureHandlers({webUrl: environment.WRENLY_WEB_URL, session: getUserId, metadata: actor => getProfilePicture(db, actor), image: (actor, target, revision) => readProfilePicture(db, actor, target, revision), decode: decodeProfilePicture, save: (actor, input, bytes) => saveProfilePicture(db, actor, input, bytes)}),

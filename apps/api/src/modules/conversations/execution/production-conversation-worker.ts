@@ -7,7 +7,7 @@ import { conversationDatabaseWorkflows } from "@wrenly/db";
  * Resolves the frozen provider, uses shared safe inference transport and separates answers from build actions.
  * Independently follows already-admitted build results; startup/shutdown are explicit.
  */
-import { createCliInferenceFetch, createInferenceFetch } from "@wrenly/inference";
+import { createInferenceFetch } from "@wrenly/inference";
 import { resolve } from "node:path";
 import {
   resolveInferenceSelection,
@@ -42,6 +42,10 @@ import {
 import { runConversationWorker } from "./conversation-worker";
 import { logger } from "../../../lib/logger";
 import { getProvider } from "../../models/environment/providers";
+import {
+  readUserModelSettings,
+  resolveEffectiveModelSettings,
+} from "../../models/settings/model-settings-store";
 
 const RECONCILE_INTERVAL_MS = 1000;
 
@@ -135,20 +139,43 @@ export async function startProductionConversationWorker(
           const directory = databaseWorkflow?.directory ?? resolve(process.env.WRENLY_DATA_DIR ?? ".local/wrenly");
           const attachments = await attachmentExecutionContent(directory, claim.input.attachmentsV1);
           await validateAttachmentExecution(database, claim.input.provider, claim.input.model, attachments);
-          return inferConversationDecision(
-            { context, model: claim.input.model, mode: claim.input.mode, attachments },
-            provider,
+          let actorId: string | undefined;
+          try {
+            const [turnRow] = await database
+              .select({ actorId: conversationTurns.actorId })
+              .from(conversationTurns)
+              .where(eq(conversationTurns.id, claim.turnId))
+              .limit(1);
+            actorId = turnRow?.actorId;
+          } catch {
+            /* Isolated worker test doubles may omit conversationTurns lookups. */
+          }
+          const modelSettings = resolveEffectiveModelSettings(
+            await readUserModelSettings(directory, actorId),
+          );
+          const effectiveTimeoutMs =
+            (modelSettings.timeoutSeconds ?? timeoutSeconds) * 1000;
+          const turnSignal = AbortSignal.any([
             signal,
-            provider.protocol === "local-cli" && provider.cliTool
-              ? createCliInferenceFetch({
-                  tool: provider.cliTool,
-                  timeoutMs: timeoutSeconds * 1000,
-                })
-              : createInferenceFetch({
-                  baseUrl: provider.baseUrl,
-                  kind: provider.networkScope ?? provider.kind,
-                  timeoutMs: timeoutSeconds * 1000,
-                }),
+            AbortSignal.timeout(effectiveTimeoutMs),
+          ]);
+          return inferConversationDecision(
+            {
+              context,
+              model: claim.input.model,
+              mode: claim.input.mode,
+              attachments,
+              reasoningEffort: modelSettings.reasoningEffort,
+              serviceTier: modelSettings.serviceTier,
+              maxOutputTokens: modelSettings.maxOutputTokens,
+            },
+            provider,
+            turnSignal,
+            createInferenceFetch({
+              baseUrl: provider.baseUrl,
+              kind: provider.networkScope ?? provider.kind,
+              timeoutMs: effectiveTimeoutMs,
+            }),
           );
         },
         complete: async (claim, decision) => {

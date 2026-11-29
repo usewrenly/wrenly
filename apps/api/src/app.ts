@@ -21,6 +21,7 @@ import type { ProjectSettingsHandlers } from "./modules/projects/settings/settin
 import type { DatabaseCommandHandlers } from "./modules/databases/http/command-handlers"
 import type { ProviderConfigurationHandlers } from './modules/models/configuration/provider-configuration-http'
 import type { OpenRouterOAuthHandlers } from './modules/models/oauth/openrouter-pkce-http'
+import type { ModelSettingsHandlers } from './modules/models/settings/model-settings-http'
 import type { CatalogHandlers } from './modules/models/catalog/provider-catalog-http'
 import type { InvitationHandlers } from './modules/auth/invitations/invitation-http'
 import type { LegacyRecoveryHandlers } from './modules/auth/recovery/legacy-project-recovery-http'
@@ -67,6 +68,7 @@ export interface ApiHandlers {
   transcription?: ReturnType<typeof createTranscriptionHttpHandlers>
   providerConfiguration?: ProviderConfigurationHandlers
   openRouterOAuth?: OpenRouterOAuthHandlers
+  modelSettings?: ModelSettingsHandlers
   catalog?: CatalogHandlers
   invitations?: InvitationHandlers
   legacyRecovery?: LegacyRecoveryHandlers
@@ -331,6 +333,11 @@ export function createApp(
   if (handlers.catalog) {
     app.get('/api/models/catalog', c => handlers.catalog!.search(c.req.raw))
     app.post('/api/models/catalog/refresh', c => handlers.catalog!.refresh(c.req.raw))
+  }
+  if (handlers.modelSettings) {
+    const modelSettings = handlers.modelSettings
+    app.get('/api/models/settings', c => modelSettings.get(c.req.raw))
+    app.put('/api/models/settings', c => modelSettings.save(c.req.raw))
   }
   app.get('/api/models', (context) => handlers.getModels(context.req.raw))
   app.post('/api/generate', (context) => handlers.generate(context.req.raw))
