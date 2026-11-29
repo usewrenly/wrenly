@@ -27,6 +27,7 @@ export interface PreviewDatabaseCleanupClaim {
   preview: PreviewClaim;
   token: string;
 }
+import { canRecoverPreviewSessionCleanup } from "./recovery-policy";
 const TERMINAL = ["failed", "stopped", "expired", "interrupted"];
 
 /** Closing sessions is meaningful only after the application and socket can no longer reconnect. */
@@ -129,12 +130,15 @@ export async function beginPreviewDatabaseCleanup(
   preview: PreviewClaim,
   token: string,
   assertKernel: RuntimeKernelFence,
+  verifyExpiredSession = false,
 ): Promise<PreviewDatabaseCleanupClaim> {
   try {
     z.string().uuid().parse(token);
     await database.transaction(async (tx) => {
       const row = await lockStoppedPreview(tx, preview, assertKernel);
       const now = Date.now();
+      if (verifyExpiredSession && !canRecoverPreviewSessionCleanup(preview, row, now))
+        throw new Error("Session recovery evidence changed");
       if (row.cleanupToken === token) {
         if (
           !row.cleanupLeaseExpiresAt ||

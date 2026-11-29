@@ -298,3 +298,24 @@ async function terminateRoleSessions(
       throw new Error("Resource sessions remain active");
   });
 }
+
+/** Read-only proof after a preview's app/socket are gone; never terminates or creates sessions. */
+export async function assertAppDatabaseRuntimeIdle(
+  database: PostgresJsDatabase,
+  resourceId: string,
+  value: unknown,
+): Promise<void> {
+  const credentials = validateAppDatabaseCredentials(resourceId, value);
+  await database.transaction(async (tx) => {
+    const rows =
+      await tx.execute(sql`select current_database() = ${credentials.database}
+      and current_user = ${credentials.administrator.user}
+      and exists(select 1 from pg_catalog.pg_roles where rolname=current_user and rolsuper)
+      and exists(select 1 from pg_catalog.pg_roles where rolname=${credentials.runtime.user}
+        and not rolsuper and not rolcreatedb and not rolcreaterole and not rolreplication and not rolbypassrls)
+      and not exists(select 1 from pg_catalog.pg_stat_activity where datname=${credentials.database}
+        and usename=${credentials.runtime.user}) as idle`);
+    if (rows[0]?.idle !== true)
+      throw new Error("Runtime session absence is unverified");
+  });
+}

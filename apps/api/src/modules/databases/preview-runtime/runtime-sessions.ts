@@ -16,7 +16,8 @@ import {
 } from "./cleanup-store";
 import { previewRuntimeCleanupTarget } from "./runtime-policy";
 
-async function loadCleanupConnection(
+/** Reads only the original resource connection while its cleanup fence remains held. */
+export async function readPreviewCleanupConnection(
   database: typeof db,
   claim: PreviewDatabaseCleanupClaim,
   directory: string,
@@ -75,7 +76,7 @@ export async function cleanupPreviewDatabaseSessions(
     };
     await held();
     await recordPreviewDatabaseCleanup(database, claim, "sessions", assertKernel);
-    const connection = await loadCleanupConnection(database, claim, directory, held);
+    const connection = await readPreviewCleanupConnection(database, claim, directory, held);
     const administratorBundle = await bundle();
     await held();
     const verifyEffect = async (effect: { kind: string; id: string }): Promise<void> => {
