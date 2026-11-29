@@ -29,7 +29,8 @@
     "./production-maintenance-contract": "./src/application-databases/maintenance/contract.ts",
     "./production-project-contract": "./src/application-databases/production-project-contract.ts",
     "./production-maintenance-attempt": "./src/application-databases/maintenance/attempt.ts",
-    "./conversation-workflow": "./src/application-databases/conversation-workflow.ts"
+    "./conversation-workflow": "./src/application-databases/conversation-workflow.ts",
+    "./database-capacity-contract": "./src/application-databases/capacity-contract.ts"
   },
   "scripts": {
     "db:generate": "drizzle-kit generate",

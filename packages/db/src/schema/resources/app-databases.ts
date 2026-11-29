@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import type { ProductionOperationPrincipal } from "../../application-databases/production-cluster/resource-contract";
 // Control metadata for separately hosted application databases; never generated tables or app rows.
 // generated tables/data live in a different PostgreSQL resource, never this cluster.
@@ -64,6 +65,7 @@ export const appDatabases = pgTable(
     providerIdentity:
       jsonb("provider_identity").$type<Record<string, string>>(),
     schemaDigest: text("schema_digest"),
+    retiredAt: timestamp("retired_at", { withTimezone: true }),
     errorCode: text("error_code"),
     createdBy: text("created_by")
       .notNull()
@@ -79,7 +81,7 @@ export const appDatabases = pgTable(
     uniqueIndex("app_databases_project_environment_unique").on(
       table.projectId,
       table.environment,
-    ),
+    ).where(sql`${table.retiredAt} is null`),
   ],
 );
 export const appDatabaseOperations = pgTable(

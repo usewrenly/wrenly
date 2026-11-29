@@ -1,4 +1,5 @@
 "use client";
+import { ReviewDatabaseInChat } from "./review-in-chat";
 /** Connects authenticated status to the overview/viewer without admitting resource operations on mount. */
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -144,6 +145,7 @@ export function DatabaseWorkspace({
           action.
         </p>
       )}
+      {actorId && status.capabilities.manage && selectedBuildId && selectedBuildSuccessful && !query.isError && status.resources.filter(item => item.environment === "development" && item.status === "ready").map(item => <ReviewDatabaseInChat actorId={actorId} key={`${item.id}:${item.revision}:${selectedBuildId}`} projectId={projectId} resourceId={item.id} revision={item.revision} buildId={selectedBuildId}/>)}
       <DatabaseOverview
         projectId={projectId}
         state={

@@ -39,6 +39,7 @@ const OPERATIONS: Record<
   create: "Create database",
   start: "Start database",
   stop: "Stop database",
+  retire: "Retire Development database",
   backup: "Back up database",
   migrate: "Apply reviewed changes",
   read: "Inspect database",

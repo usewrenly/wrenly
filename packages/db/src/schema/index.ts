@@ -41,3 +41,5 @@ export * from "./configuration/production-runtime-hosts";
 export * from "./resources/production-runtime-maintenance";
 
 export * from "./execution/conversation-databases";
+
+export * from "./configuration/database-capacity";

@@ -358,6 +358,20 @@
       "when": 1795545807664,
       "tag": "0053_project_pins",
       "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1795961164686,
+      "tag": "0054_database_capacity",
+      "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1795961446459,
+      "tag": "0055_database_retirement",
+      "breakpoints": true
     }
   ]
 }

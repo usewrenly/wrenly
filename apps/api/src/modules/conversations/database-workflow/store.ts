@@ -1,5 +1,5 @@
 /** Saves proposals and owner decisions; neither reading nor approving performs external work. */
-import { and, asc, eq, inArray, ne } from "drizzle-orm";
+import { isNull, and, asc, eq, inArray, ne } from "drizzle-orm";
 import {
   conversationDatabaseWorkflows as workflows,
   conversationTurns,
@@ -99,6 +99,7 @@ export async function saveDatabaseProposal(
       .where(
         and(
           eq(appDatabases.projectId, parent.project.id),
+          isNull(appDatabases.retiredAt),
           eq(appDatabases.environment, "development"),
         ),
       );
@@ -289,6 +290,7 @@ export async function approveDatabaseWorkflow(
       .where(
         and(
           eq(appDatabases.projectId, projectId),
+          isNull(appDatabases.retiredAt),
           eq(appDatabases.environment, "development"),
         ),
       );

@@ -7,7 +7,8 @@ export const DatabaseAction = z
     requestId: z.string().uuid(),
     expectedRevision: z.string().uuid().nullable(),
     environment: DatabaseEnvironment,
-    kind: z.enum(["create", "start", "stop", "backup", "migrate"]),
+    kind: z.enum(["create", "start", "stop", "backup", "migrate", "retire"]),
+    confirmRetirement: z.literal(true).optional(),
     buildId: z.string().uuid().optional(),
     backupId: z.string().uuid().optional(),
     confirmChanges: z.literal(true).optional(),
@@ -18,6 +19,7 @@ export const DatabaseAction = z
   })
   .strict()
   .superRefine((action, context) => {
+    if (action.kind === "retire" ? action.environment !== "development" || !action.confirmRetirement : action.confirmRetirement !== undefined) context.addIssue({ code: "custom", message: "Retirement requires explicit Development data removal confirmation." });
     if (action.kind !== "create" && action.expectedRevision === null)
       context.addIssue({
         code: "custom",

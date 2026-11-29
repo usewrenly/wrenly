@@ -59,6 +59,7 @@ export const DatabaseResourceStatus = z
             id: Identifier,
             databaseId: Identifier,
             kind: z.enum([
+              "retire",
               "create",
               "start",
               "stop",

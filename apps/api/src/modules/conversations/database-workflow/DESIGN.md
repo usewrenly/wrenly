@@ -21,3 +21,22 @@ Capacity handling: retry a busy operation queue or transaction lock with the sam
 saved request identity. A retained-resource or backup limit is permanent until an owner
 changes capacity; save a blocked card with its safe admission explanation. Never turn
 that response into an endless setup spinner or silently remove data to make room.
+
+
+## Fresh review of a saved revision
+
+COMPONENT: Fresh saved-revision database review
+PURPOSE: Restore the conversational approval path for a successful revision without altering failed workflow history.
+INPUTS: Current project owner, request UUID, exact ready Development resource revision and successful build.
+OUTPUTS: One completed attributed conversation turn and one unapproved migration review.
+STEPS:
+  1. Verify current authority and observe an exact prior acknowledgement under the existing queue locks.
+  2. Read native migration history and the saved source without executing generated code.
+  3. Recheck idle project/resource/build and store a new review with its own request identity.
+  4. The existing approval path independently creates a verified backup, rehearses and applies only the reviewed source.
+EDGE CASES:
+  - Lost response reuses the same actor-bound request; old blocked workflows remain unchanged.
+  - Resource/source changes cause the next approval to fail closed.
+ERROR STATES:
+  - Active or unresolved work: refuse and retain saved state.
+  - Missing ownership or stale resource: no new turn and no database work.

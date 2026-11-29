@@ -1,3 +1,5 @@
+import { createCapacityHandlers } from "./modules/databases/capacity/http";
+import { readDatabaseCapacity, saveDatabaseCapacity } from "./modules/databases/capacity/store";
 import { createGitHubConnectionHandlers } from "./modules/source-control/github/http";
 import { createGitHubConnectionService } from "./modules/source-control/github/service";
 import { createAttachmentHttpHandlers } from "./modules/attachments/attachment-http";
@@ -164,6 +166,7 @@ export function createProductionApp(
       transcription: createTranscriptionHttpHandlers({ webUrl: environment.WRENLY_WEB_URL, userId: getUserId, adapter: transcription }),
       providerConfiguration: createProviderConfigurationHandlers({ webUrl: environment.WRENLY_WEB_URL, session: getUserId, service: providerConfiguration }),
       openRouterOAuth: createOpenRouterOAuthHandlers({ webUrl: environment.WRENLY_WEB_URL, session: getUserId, service: openRouterPkce }),
+      databaseCapacity: environment.WRENLY_APP_DATABASES_ENABLED === "true" ? createCapacityHandlers({ userId: getUserId, read: actor => readDatabaseCapacity(db, actor), save: (actor, input) => saveDatabaseCapacity(db, actor, input) }, environment.WRENLY_WEB_URL) : undefined,
       modelSettings: createModelSettingsHandlers({ webUrl: environment.WRENLY_WEB_URL, dataDirectory: environment.WRENLY_DATA_DIR, userId: getUserId, defaultTimeoutSeconds: environment.WRENLY_MODEL_TIMEOUT_SECONDS }),
       catalog: createCatalogHandlers({ webUrl: environment.WRENLY_WEB_URL, session: getUserId, catalog: () => getAvailableCatalog(db), refresh: actorId => refreshProviderCatalog(db, actorId) }),
       attachments,

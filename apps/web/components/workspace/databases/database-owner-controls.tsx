@@ -54,6 +54,7 @@ const RETRYABLE_CREATION_ERRORS = new Set([
   "RECOVERED_BEFORE_EFFECT",
 ]);
 const LABELS: Record<Kind, string> = {
+  retire: "Retire Development database",
   create: "Create Development database",
   start: "Start database",
   stop: "Stop database",
@@ -61,6 +62,7 @@ const LABELS: Record<Kind, string> = {
   migrate: "Review database changes",
 };
 const ACTION_ICONS = {
+  retire: ArchiveIcon,
   create: DatabaseIcon,
   start: PlayIcon,
   stop: SquareIcon,
@@ -68,6 +70,7 @@ const ACTION_ICONS = {
   migrate: ListChecksIcon,
 };
 const EXPLANATIONS: Record<Kind, string> = {
+  retire: "Permanently remove this stopped database’s application data and free its resource slot. Saved build history and encrypted backups remain retained. This cannot be undone or used for Production.",
   migrate:
     "Review the selected saved revision, choose a verified backup, then explicitly confirm admission. Execution rehearses changes before touching this database.",
   create:
@@ -117,6 +120,8 @@ export function DatabaseOwnerControls({
   const [pending, setPending] = useState<PendingDatabaseAction | null>(null);
   const [choice, setChoice] = useState<Kind | null>(initialAction),
     [busy, setBusy] = useState(false);
+  const [retirementConfirmed, setRetirementConfirmed] = useState(false);
+  useEffect(() => setRetirementConfirmed(false), [choice, environment]);
   const [dismissed, setDismissed] = useState(false),
     [notice, setNotice] = useState("");
   const busyRef = useRef(false),
@@ -240,6 +245,7 @@ export function DatabaseOwnerControls({
             kind: choice,
             environment: selected,
             expectedRevision: resource?.revision ?? null,
+            ...(choice === "retire" ? { confirmRetirement: true as const } : {}),
             ...(choice === "migrate" && migration
               ? {
                   buildId: migration.review.buildId,
@@ -324,7 +330,7 @@ export function DatabaseOwnerControls({
       RETRYABLE_CREATION_ERRORS.has(resource.errorCode ?? ""))
       ? ["create"]
       : resource.status === "stopped"
-        ? ["start"]
+        ? ["start", ...(selected === "development" ? ["retire" as const] : [])]
         : resource.status === "ready"
           ? ["backup", "stop", ...(selectedBuildId ? ["migrate" as const] : [])]
           : [];
@@ -480,6 +486,12 @@ export function DatabaseOwnerControls({
               onConfirm={setMigration}
             />
           ) : null}
+          {!pending && choice === "retire" ? (
+            <label className="flex items-start gap-3 rounded-lg border border-red-200 p-4 text-sm">
+              <input type="checkbox" checked={retirementConfirmed} onChange={event => setRetirementConfirmed(event.target.checked)} />
+              I understand that this permanently removes the stopped Development database and its application records. Saved encrypted backups remain retained.
+            </label>
+          ) : null}
           {!pending && recovery ? (
             <p>
               {recovery.choices[0] === "recover-rehearsal"
@@ -565,7 +577,7 @@ export function DatabaseOwnerControls({
               !active &&
               !storageError ? (
               <Button
-                disabled={busy || unavailable}
+                disabled={busy || unavailable || (choice === "retire" && !retirementConfirmed)}
                 onClick={() => void perform("submit")}
               >
                 Confirm {choice === "backup" ? "backup" : choice}

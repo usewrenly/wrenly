@@ -50,6 +50,7 @@ export interface DatabaseRuntimeEffect {
     | "create-volume"
     | "initialize"
     | "create-container"
+    | "retire"
     | "start"
     | "stop"
     | "create-socket"
@@ -497,4 +498,37 @@ export async function cleanupDisposableDatabase(
     await container.remove({ force: true, v: true });
   if (network) await network.remove();
   if (volume) await volume.remove();
+}
+
+/** Explicit retirement refuses active/foreign attachments and frees capacity only after all exact resources are absent. */
+export async function retireManagedDatabase(
+  scope: ManagedDatabaseScope,
+  identity: ManagedDatabaseIdentity,
+  fence: DatabaseRuntimeFence,
+  signal: AbortSignal,
+): Promise<void> {
+  try {
+    if (scope.environment !== "development") throw new Error("Only Development resources can be retired.");
+    await fence.assertHeld();
+    await inspectManagedDatabase(scope, identity);
+    const container = docker.getContainer(identity.containerId);
+    const info = await container.inspect();
+    if (info.State.Running || info.State.Paused || info.State.Restarting) throw new Error("Stop the exact database first.");
+    const network = docker.getNetwork(identity.networkId);
+    const networkInfo = await network.inspect();
+    if (Object.keys(networkInfo.Containers ?? {}).some(id => id !== identity.containerId)) throw new Error("Close database clients before retirement.");
+    await effect(fence, { kind: "retire", id: scope.resourceId }, async () => {
+      signal.throwIfAborted();
+      await fence.assertHeld();
+      await container.remove({ v: true });
+      await fence.assertHeld(); signal.throwIfAborted();
+      await network.remove();
+      await fence.assertHeld(); signal.throwIfAborted();
+      // Docker refuses a mounted volume; never force removal beneath another client.
+      await docker.getVolume(identity.volumeName).remove();
+      await requireAbsent(() => container.inspect());
+      await requireAbsent(() => network.inspect());
+      await requireAbsent(() => docker.getVolume(identity.volumeName).inspect());
+    });
+  } catch (error) { throw new DatabaseRuntimeError("Development retirement", error); }
 }
