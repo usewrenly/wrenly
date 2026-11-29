@@ -3,7 +3,7 @@
 import { ProfileAvatar } from "@/components/account/profile-avatar";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDownIcon } from "lucide-react";
+import { PlusIcon } from "lucide-react";
 import { useSetupSummary } from "@/lib/onboarding/setup-summary";
 import { invitationRequest } from "@/lib/accounts/invitations";
 const MAX_VISIBLE_MEMBERS = 3;
@@ -40,8 +40,9 @@ export function InstanceMembers(): React.JSX.Element | null {
             (item: unknown) =>
               !item ||
               typeof item !== "object" ||
-              !("suspended" in item) ||
-              item.suspended !== true,
+              ((!("suspended" in item) || item.suspended !== true) &&
+                (!("isOwner" in item) || item.isOwner !== true) &&
+                (!("role" in item) || item.role !== "owner")),
           )
           .map((item: unknown) => {
             if (
@@ -68,6 +69,7 @@ export function InstanceMembers(): React.JSX.Element | null {
     },
   });
   if (!owner) return null;
+  const invitedMembers = members.data ?? [];
   return (
     <div className="app-instance-members">
       {members.isError ? (
@@ -78,36 +80,37 @@ export function InstanceMembers(): React.JSX.Element | null {
         >
           Retry members
         </button>
-      ) : (
-        <Link
-          href="/settings/access"
-          className="app-member-stack"
-          aria-label={
-            members.isPending
-              ? "Loading instance members"
-              : `View ${members.data?.length ?? 0} instance members`
-          }
-        >
-          {members.data?.slice(0, MAX_VISIBLE_MEMBERS).map((member) => (
-            <ProfileAvatar
-              key={member.id}
-              name={member.name}
-              pictureUrl={member.pictureUrl}
-              className="app-avatar"
-            />
-          ))}
-          {(members.data?.length ?? 0) > MAX_VISIBLE_MEMBERS && (
-            <span className="app-avatar">
-              +{members.data!.length - MAX_VISIBLE_MEMBERS}
-            </span>
-          )}
-          <ChevronDownIcon
-            className="app-member-chevron"
-            size={12}
-            aria-hidden="true"
-          />
-        </Link>
-      )}
+      ) : invitedMembers.length > 0 ? (
+        <div className="app-member-stack">
+          <Link
+            href="/settings/access"
+            className="app-member-avatars"
+            aria-label={`View ${invitedMembers.length} instance members`}
+          >
+            {invitedMembers.slice(0, MAX_VISIBLE_MEMBERS).map((member) => (
+              <ProfileAvatar
+                key={member.id}
+                name={member.name}
+                pictureUrl={member.pictureUrl}
+                className="app-avatar"
+              />
+            ))}
+            {invitedMembers.length > MAX_VISIBLE_MEMBERS && (
+              <span className="app-avatar">
+                +{invitedMembers.length - MAX_VISIBLE_MEMBERS}
+              </span>
+            )}
+          </Link>
+          <Link
+            href="/settings/access#invite-member"
+            className="app-member-add"
+            aria-label="Invite more members"
+            title="Invite more members"
+          >
+            <PlusIcon size={13} aria-hidden="true" />
+          </Link>
+        </div>
+      ) : null}
       <Link
         href="/settings/access#invite-member"
         className="app-invite-button"
