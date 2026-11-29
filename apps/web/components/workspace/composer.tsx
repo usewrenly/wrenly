@@ -649,23 +649,30 @@ export function Composer({
           </Popover.Portal>
         </Popover.Root>
         {!compact && (
-          <div className="composer-right-options">
+          <div className="composer-right-options gap-1">
             {mode === "plan" && (
               <span className="composer-plan-indicator">Plan</span>
             )}
             {choices}
+            <ContextUsagePopover
+              activeModel={activeModelOption}
+              draftText={prompt}
+              usage={contextUsage}
+              disabled={readOnly}
+            />
           </div>
         )}
 
-        <ContextUsagePopover
-          activeModel={activeModelOption}
-          draftText={prompt}
-          usage={contextUsage}
-          disabled={readOnly}
-        />
-
         {/* Send */}
         <div className="composer-send">
+          {compact && (
+            <ContextUsagePopover
+              activeModel={activeModelOption}
+              draftText={prompt}
+              usage={contextUsage}
+              disabled={readOnly}
+            />
+          )}
           {dictation.available && (
             <button
               type="button"

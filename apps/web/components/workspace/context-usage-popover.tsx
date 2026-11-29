@@ -132,7 +132,7 @@ export function ContextUsagePopover({
             ? `Context: ${percentUsed}% used (~${formatTokenCount(usedTokens)} / ${formatTokenCount(contextWindow)} tokens)`
             : `Context & model settings (~${formatTokenCount(usedTokens)} tokens)`
         }
-        className="inline-flex h-7 items-center gap-1.5 rounded-md border border-[var(--color-border)] bg-[var(--color-surface-2)] px-1.5 text-[11px] font-medium text-[var(--color-text-2)] transition-colors hover:border-[var(--color-border-2)] hover:text-[var(--color-text-1)] disabled:opacity-45"
+        className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[7px] border border-transparent bg-transparent px-2 text-[11px] font-medium text-[var(--color-text-2)] transition-colors hover:border-[var(--color-border)] hover:bg-[var(--color-bg)] hover:text-[var(--color-text-1)] disabled:opacity-45"
       >
         <svg
           width="16"
