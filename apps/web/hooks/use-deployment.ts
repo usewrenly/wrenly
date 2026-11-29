@@ -7,7 +7,7 @@ const DEPLOYMENT_REQUEST_TIMEOUT_MS = 10_000
 const POLL_MS = 2000
 const TERMINAL = new Set(['success', 'failed', 'interrupted', 'cancelled'])
 import { parseDeployment, type Deployment } from "@/lib/deployments/contracts"
-interface State { buildId: string | undefined; enabled: boolean; loading: boolean; deployment: Deployment | null; error: string | null }
+interface State { buildId: string | undefined; enabled: boolean; loading: boolean; submitting?: boolean; deployment: Deployment | null; error: string | null }
 async function json(path: `/api/${string}`, signal: AbortSignal, init: RequestInit = {}): Promise<Record<string, unknown>> {
   const response = await apiFetch(path, { ...init, cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(DEPLOYMENT_REQUEST_TIMEOUT_MS)]) })
   const data: unknown = await response.json()
@@ -24,11 +24,12 @@ export function useDeployment(projectId: string, buildId: string | undefined): {
   const acknowledged = useRef<string | null>(null)
   const requestKey = useRef<string | null>(null)
   const storageReady = useRef(true)
+  const previousError = useRef<string | null>(null)
   const submitting = useRef(false)
   const refresh = useRef<() => Promise<void>>(async () => {})
   const storageKey = `wrenly:publishing:${projectId}:${buildId}`
   useEffect(() => {
-    const active = new AbortController(); controller.current = active; requestKey.current = null; acknowledged.current = null; submitting.current = false
+    const active = new AbortController(); controller.current = active; requestKey.current = null; acknowledged.current = null; submitting.current = false; previousError.current = null
     setState({ buildId, enabled: false, loading: true, deployment: null, error: null })
     if (!buildId) { setState({ buildId, enabled: false, loading: false, deployment: null, error: null }); return () => active.abort() }
     try { requestKey.current = readPublishingKey(localStorage, storageKey); storageReady.current = true } catch { storageReady.current = false }
@@ -44,7 +45,7 @@ export function useDeployment(projectId: string, buildId: string | undefined): {
         if (!active.signal.aborted && deployment && TERMINAL.has(deployment.status) && deployment.id === acknowledged.current) {
           requestKey.current = null; try { localStorage.removeItem(storageKey) } catch {}
         }
-        if (!active.signal.aborted) setState({ buildId, enabled: data.enabled === true, loading: false, deployment, error: storageReady.current ? null : PUBLISHING_STORAGE_MESSAGE })
+        if (!active.signal.aborted) setState({ buildId, enabled: data.enabled === true, loading: false, submitting: submitting.current, deployment, error: previousError.current ?? (storageReady.current ? null : PUBLISHING_STORAGE_MESSAGE) })
       } catch (error) {
         if (!active.signal.aborted) setState(previous => ({ ...previous, loading: false, error: error instanceof Error ? error.message : 'Publishing status unavailable.' }))
       } finally {
@@ -62,6 +63,7 @@ export function useDeployment(projectId: string, buildId: string | undefined): {
     if (status && (!TERMINAL.has(status) || status === 'interrupted')) return
     if (!storageReady.current) { setState(previous => ({ ...previous, error: PUBLISHING_STORAGE_MESSAGE })); return }
     submitting.current = true
+    previousError.current = null
     // A known terminal request permits a fresh explicit publish. An uncertain POST
     // retains its original identity, including when its response never arrived.
     const key = requestKey.current ?? crypto.randomUUID(); requestKey.current = key
@@ -71,7 +73,7 @@ export function useDeployment(projectId: string, buildId: string | undefined): {
       setState(previous => ({ ...previous, loading: false, error: PUBLISHING_STORAGE_MESSAGE }))
       return
     }
-    setState(previous => ({ ...previous, loading: true, error: null }))
+    setState(previous => ({ ...previous, loading: true, submitting: true, error: null }))
     try {
       const response = await json(`/api/projects/${projectId}/deploy`, active.signal, { method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify({ buildId }) })
@@ -82,8 +84,13 @@ export function useDeployment(projectId: string, buildId: string | undefined): {
         await refresh.current()
       }
     } catch (error) {
-      if (!active.signal.aborted) setState(previous => ({ ...previous, loading: false, error: error instanceof Error ? error.message : 'Publishing acknowledgement is unavailable. Retry this request.' }))
-    } finally { if (!active.signal.aborted) submitting.current = false }
+      if (active.signal.aborted) return
+      previousError.current = error instanceof Error ? error.message : 'Publishing acknowledgement is unavailable. Retry this request.'
+      if (!active.signal.aborted) setState(previous => ({ ...previous, loading: false, error: previousError.current }))
+    } finally {
+      if (!active.signal.aborted) submitting.current = false
+      if (!active.signal.aborted) setState(previous => ({ ...previous, submitting: false }))
+    }
   }, [projectId, buildId, storageKey])
   const cancelQueued = useCallback(async (): Promise<void> => {
     const active = controller.current; const deployment = latest.current.deployment
