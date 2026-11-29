@@ -200,6 +200,7 @@ test("configuration HTTP rejects missing session, wrong origin and oversized/mal
     connections: [],
     default: null,
     environment: [f.environment],
+    localCliEnabled: false,
   });
   expect(response.headers.get("cache-control")).toContain("no-store");
 });

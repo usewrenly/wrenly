@@ -119,6 +119,7 @@ export function createProductionApp(
     saveDefault: (actorId, input) => saveInstanceModelDefault(db, actorId, input),
     resolve: id => resolveSavedProviderConnection(db, id, environment.WRENLY_DATA_DIR),
     destination: resolveProviderDestination, probe: readProviderModelList,
+    localCliEnabled: environment.WRENLY_LOCAL_CLI_PROVIDERS_ENABLED === 'true',
   })
   const openRouterPkce = createOpenRouterPkceService({
     webUrl: environment.WRENLY_WEB_URL,

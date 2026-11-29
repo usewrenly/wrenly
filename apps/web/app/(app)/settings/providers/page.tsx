@@ -243,6 +243,7 @@ export default function ProviderSettingsPage(): React.JSX.Element {
               does not make a paid model request.
             </p>
             <AddProvider
+              localCliEnabled={settings.localCliEnabled}
               onSaved={(createdId) => {
                 setPageNotice("");
                 setActionError("");

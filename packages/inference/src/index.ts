@@ -14,6 +14,27 @@ export {
   InferenceTransportError,
 } from "./network/transport";
 export {
+  LOCAL_CLI_TOOLS,
+  LOCAL_CLI_LABELS,
+  LOCAL_CLI_DEFAULT_MODELS,
+  LOCAL_CLI_REASONING_EFFORTS,
+  LOCAL_CLI_SERVICE_TIERS,
+  LOCAL_CLI_ENV_ALLOWLIST,
+  isLocalCliTool,
+  localCliEndpoint,
+  parseLocalCliTool,
+  pickLocalCliHostEnv,
+  resolveLocalCliBinary,
+  discoverLocalCliModels,
+  discoverLocalCliModelDetails,
+  probeLocalCli,
+  createCliInferenceFetch,
+  type LocalCliTool,
+  type LocalCliModelInfo,
+  type LocalCliReasoningEffort,
+  type LocalCliServiceTier,
+} from "./cli/local-cli";
+export {
   parseSkillGuidance,
   skillGuidanceMessage,
   SKILL_AUTHORITY,

@@ -10,6 +10,7 @@ import type { db } from "@wrenly/db";
 import {
   projects,
   projectModels,
+  providerConnections,
   projectAccessActions,
   conversationQueue,
   buildQueue,
@@ -224,6 +225,16 @@ export async function changeProjectModel(
           409,
           "Wait for active project conversations and builds to finish before changing its model.",
         );
+      const [connection] = await transaction
+        .select({ protocol: providerConnections.protocol })
+        .from(providerConnections)
+        .where(eq(providerConnections.id, input.connectionId));
+      if (connection?.protocol === "local-cli") {
+        throw new ProjectModelError(
+          400,
+          "Local CLI connections use the host owner's personal CLI login and cannot be bound to shared projects.",
+        );
+      }
       try {
         await resolveInferenceSelection(
           transaction,

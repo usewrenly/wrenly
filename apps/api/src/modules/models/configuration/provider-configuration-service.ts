@@ -3,6 +3,13 @@
  * Verifies owner authority before persistence or network work, binds catalog/environment revisions to reviewed destinations and delegates encrypted storage.
  * Probes are explicit read-only model checks, never inference or registry installation.
  */
+import {
+  LOCAL_CLI_LABELS,
+  LOCAL_CLI_TOOLS,
+  localCliEndpoint,
+  parseLocalCliTool,
+  probeLocalCli,
+} from "@wrenly/inference";
 import type { EnvironmentProviderMetadata } from "../environment/environment-providers";
 import { z } from "zod";
 import { logger } from "../../../lib/logger";
@@ -60,6 +67,14 @@ const Create = z.discriminatedUnion("source", [
       token: Token.optional(),
     })
     .strict(),
+  z
+    .object({
+      source: z.literal("local-cli"),
+      requestId: RequestId,
+      tool: z.enum(LOCAL_CLI_TOOLS),
+      label: z.string().trim().min(1).max(100).optional(),
+    })
+    .strict(),
 ]);
 export interface ProviderConfigurationService {
   list: (
@@ -68,6 +83,7 @@ export interface ProviderConfigurationService {
     connections: ProviderConnectionMetadata[];
     default: { connectionId: string; modelId: string } | null;
     environment: EnvironmentProviderMetadata[];
+    localCliEnabled: boolean;
   }>;
   create: (
     actorId: string,
@@ -145,6 +161,8 @@ export function createProviderConfigurationService(dependencies: {
     },
     signal?: AbortSignal,
   ) => Promise<unknown>;
+  localCliEnabled?: boolean;
+  probeCli?: typeof probeLocalCli;
 }): ProviderConfigurationService {
   return {
     list: (actorId) =>
@@ -154,6 +172,7 @@ export function createProviderConfigurationService(dependencies: {
           connections: await dependencies.list(actorId),
           default: await dependencies.getDefault(actorId),
           environment: dependencies.environment?.list() ?? [],
+          localCliEnabled: Boolean(dependencies.localCliEnabled),
         };
       }),
     create: (actorId, raw) =>
@@ -171,12 +190,26 @@ export function createProviderConfigurationService(dependencies: {
           label: string;
           endpoint: string;
           kind: "local" | "cloud";
-          protocol: "ollama" | "openai-compatible";
+          protocol: "ollama" | "openai-compatible" | "local-cli";
           token?: string;
           catalogProviderId?: string;
           envSourceId?: string;
         };
-        if (input.source === "environment") {
+        if (input.source === "local-cli") {
+          if (!dependencies.localCliEnabled)
+            throw new ProviderConnectionError(
+              403,
+              "Local CLI providers are turned off. Set WRENLY_LOCAL_CLI_PROVIDERS_ENABLED=true in .env and restart Wrenly.",
+            );
+          connection = {
+            requestId: input.requestId,
+            label: input.label ?? LOCAL_CLI_LABELS[input.tool],
+            endpoint: localCliEndpoint(input.tool),
+            kind: "local",
+            protocol: "local-cli",
+          };
+          return await dependencies.create(actorId, connection);
+        } else if (input.source === "environment") {
           const selected = dependencies.environment?.resolve(input.envSourceId);
           if (!selected || selected.reviewVersion !== input.reviewVersion)
             throw new ProviderConnectionError(
@@ -258,6 +291,26 @@ export function createProviderConfigurationService(dependencies: {
             "Choose a saved provider connection.",
           );
         const connection = await dependencies.resolve(input.data.id);
+        if (connection.protocol === "local-cli") {
+          const tool = parseLocalCliTool(connection.endpoint);
+          if (!dependencies.localCliEnabled || !tool)
+            return {
+              connectionId: connection.id,
+              state: "error",
+              models: [],
+              error: {
+                category: "network",
+                message: !dependencies.localCliEnabled
+                  ? "Local CLI providers are turned off. Set WRENLY_LOCAL_CLI_PROVIDERS_ENABLED=true in .env and restart Wrenly."
+                  : "The saved local CLI tool is not supported.",
+              },
+            };
+          const cliResult = await (dependencies.probeCli ?? probeLocalCli)(
+            tool,
+            signal,
+          );
+          return { connectionId: connection.id, ...cliResult };
+        }
         if (
           !["local", "cloud"].includes(connection.kind) ||
           !["ollama", "openai-compatible"].includes(connection.protocol)
