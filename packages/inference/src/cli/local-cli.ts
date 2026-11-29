@@ -7,10 +7,10 @@
 // ERROR STATES: Non-zero exit codes map safely to 401/429/404/502 JSON errors without leaking stderr or env values.
 
 import { type ChildProcessByStdio, spawn } from "node:child_process";
-import { accessSync, constants, existsSync } from "node:fs";
+import { accessSync, constants, existsSync, statSync } from "node:fs";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { InferenceTransportError } from "../network/transport";
 
@@ -405,23 +405,30 @@ export function pickLocalCliHostEnv(
   return picked;
 }
 
+function isExecutableFile(filePath: string): boolean {
+  if (!existsSync(filePath)) return false;
+  try {
+    if (!statSync(filePath).isFile()) return false;
+    accessSync(filePath, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Resolves only a fixed allowlisted CLI executable from PATH or ~/.local/bin. */
 export function resolveLocalCliBinary(
   tool: LocalCliTool,
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): string | null {
-  const fromPath = Bun.which(tool, { PATH: env.PATH });
-  if (fromPath) return fromPath;
+  for (const directory of (env.PATH ?? "").split(delimiter)) {
+    if (!directory) continue;
+    const candidate = join(directory, tool);
+    if (isExecutableFile(candidate)) return candidate;
+  }
   if (env.HOME) {
     const candidate = join(env.HOME, ".local", "bin", tool);
-    if (existsSync(candidate)) {
-      try {
-        accessSync(candidate, constants.X_OK);
-        return candidate;
-      } catch {
-        return null;
-      }
-    }
+    if (isExecutableFile(candidate)) return candidate;
   }
   return null;
 }
