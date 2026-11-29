@@ -45,7 +45,7 @@ integration('Next.js MCP revision editing', () => {
       providerError = true
       await expect(generateWithMcp({ command: process.execPath, args: ['--no-env-file', resolve(import.meta.dir, '../../../../../../../packages/agents/nextjs-agent/src/server.ts')],
         env: { WRENLY_MODEL_BASE_URL: `http://127.0.0.1:${provider.port}/v1`, WRENLY_MODEL_API_KEY: 'fixture', WRENLY_MODEL_NAME: 'fixture' } },
-      { prompt: 'Change the heading', previousFiles: base, previousErrors: [], attempt: 1 }, undefined, 5000)).rejects.toThrow('editing model request failed')
+      { prompt: 'Change the heading', previousFiles: base, previousErrors: [], attempt: 1 }, undefined, 5000)).rejects.toThrow('temporarily unavailable')
       expect(calls).toBe(3)
       providerError = false
       for (const [reason, message] of [['length', 'output limit'], ['content_filter', 'did not finish'], ['stop', 'invalid JSON']]) {
@@ -93,16 +93,20 @@ integration('Next.js MCP generation failures', () => {
     try {
       expect((await generateWithMcp(server, input, undefined, 5000)).files).toHaveLength(1)
       const beforeInvalid = calls
-      await expect(generateWithMcp(server, { ...input, attempt: 4 }, undefined, 5000)).rejects.toThrow('tool reported an error')
+      await expect(generateWithMcp(server, { ...input, attempt: 4 }, undefined, 5000)).rejects.toThrow('generation model request failed')
       expect(calls).toBe(beforeInvalid)
-      for (const reason of ['length', 'content_filter', 'stop']) {
+      for (const [reason, expected] of [
+        ['length', 'output token limit'],
+        ['content_filter', 'complete source response'],
+        ['stop', 'invalid JSON'],
+      ] as const) {
         finishReason = reason
         content = 'private-generated-content'
         try {
           await generateWithMcp(server, input, undefined, 5000)
           throw new Error('Expected rejection')
         } catch (error) {
-          expect(String(error)).toContain('tool reported an error')
+          expect(String(error)).toContain(expected)
           expect(String(error)).not.toContain('private-generated-content')
         }
       }

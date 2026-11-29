@@ -25,7 +25,7 @@ import type {
 } from "../persistence/build-job-store";
 import { buildPreviousFilesContext } from "./source-context";
 import { logger } from "../../../lib/logger";
-import { McpCleanupError } from "../../mcp/mcp-generation";
+import { McpCleanupError, McpGenerationToolError } from "../../mcp/mcp-generation";
 import { BuildExecutionInterruptedError } from "./build-interruption";
 import { databaseBuildGuidance } from "../../databases/validation/build-guidance";
 import { validateLaravelSource } from "../../../../../../packages/sandbox/src/source-policy/laravel-runtime";
@@ -213,6 +213,13 @@ export async function executeClaimedBuild(
           attempt,
           `Attempt ${attempt}: Generation failed: ${lastError}`,
         );
+        if (error instanceof McpGenerationToolError && !error.retryable) {
+          // Provider-side failures (401/402/404/429/5xx, unreachable) will not self-correct on retries.
+          return {
+            status: "failed",
+            error: lastError,
+          };
+        }
         previousErrors.push(
           `Generation failed: ${lastError}\nReturn valid structured source files, without prose or code fences.`,
         );

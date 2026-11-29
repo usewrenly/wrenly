@@ -5,8 +5,17 @@ import { skillGuidanceMessage, SKILL_AUTHORITY, type SkillGuidance } from "@wren
 // Credentials come from the API-selected environment, never a tool argument.
 
 import OpenAI from 'openai'
-import { createInferenceFetch } from '@wrenly/inference'
-import { parseEditInput, parseEditCompletion, EditContractError, type EditOutput } from '@wrenly/inference'
+import {
+  classifyGenerationFailure,
+  createInferenceFetch,
+  EditContractError,
+  GENERATION_ERROR_MESSAGES,
+  GenerationContractError,
+  InferenceTransportError,
+  parseEditCompletion,
+  parseEditInput,
+  type EditOutput,
+} from '@wrenly/inference'
 import { EDIT_SYSTEM_PROMPT } from './edit-prompt'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -51,6 +60,9 @@ const client = new OpenAI({
 // good at multi-file Next.js code generation, runs well on consumer hardware.
 const MODEL = process.env.WRENLY_MODEL_NAME ?? 'qwen2.5-coder:14b'
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+// Reasoning models and providers such as Groq default to 2,048 completion tokens
+// when omitted, exhausting the budget in reasoning before emitting app source.
+const DEFAULT_GENERATION_MAX_COMPLETION_TOKENS = 8192
 
 // ─── System prompt ────────────────────────────────────────────────────────────
 // Every instruction exists for a specific reason.
@@ -142,8 +154,9 @@ function parseFileTree(response: string): FileTree {
   const end = cleaned.lastIndexOf(']')
 
   if (start === -1 || end === -1 || end < start) {
-    throw new Error(
-      'Model response contains no JSON array.'
+    throw new GenerationContractError(
+      'generation_invalid_json',
+      GENERATION_ERROR_MESSAGES.generation_invalid_json,
     )
   }
 
@@ -153,14 +166,18 @@ function parseFileTree(response: string): FileTree {
   try {
     parsed = JSON.parse(cleaned)
   } catch (err) {
-    throw new Error(
-      'Model response is not valid JSON.',
+    throw new GenerationContractError(
+      'generation_invalid_json',
+      GENERATION_ERROR_MESSAGES.generation_invalid_json,
       { cause: err },
     )
   }
 
   if (!Array.isArray(parsed)) {
-    throw new Error('LLM response parsed but is not an array')
+    throw new GenerationContractError(
+      'generation_invalid_output',
+      GENERATION_ERROR_MESSAGES.generation_invalid_output,
+    )
   }
 
   const files: FileTree = []
@@ -172,8 +189,9 @@ function parseFileTree(response: string): FileTree {
       typeof (item as Record<string, unknown>).path !== 'string' ||
       typeof (item as Record<string, unknown>).content !== 'string'
     ) {
-      throw new Error(
-        'Invalid file entry: expected path and content strings.'
+      throw new GenerationContractError(
+        'generation_invalid_output',
+        GENERATION_ERROR_MESSAGES.generation_invalid_output,
       )
     }
 
@@ -192,7 +210,9 @@ export async function generateApp(value: unknown): Promise<AgentOutput> {
   try {
     const guidance = skillGuidanceMessage(input.skills_v1)
     const response = await client.chat.completions.create({
-      model: MODEL, temperature: 0.1,
+      model: MODEL,
+      temperature: 0.1,
+      max_completion_tokens: DEFAULT_GENERATION_MAX_COMPLETION_TOKENS,
       messages: [
         { role: 'system', content: SYSTEM_PROMPT + '\n' + SKILL_AUTHORITY },
         ...(guidance ? [{ role: 'user' as const, content: guidance }] : []),
@@ -200,14 +220,26 @@ export async function generateApp(value: unknown): Promise<AgentOutput> {
       ],
     })
     const choice = response.choices[0]
+    if (choice?.finish_reason === 'length')
+      throw new GenerationContractError(
+        'generation_response_truncated',
+        GENERATION_ERROR_MESSAGES.generation_response_truncated,
+      )
     if (choice?.finish_reason !== 'stop' || choice.message.refusal || !choice.message.content)
-      throw new Error('Generation did not return a complete response.')
+      throw new GenerationContractError(
+        'generation_response_unfinished',
+        GENERATION_ERROR_MESSAGES.generation_response_unfinished,
+      )
     if (Buffer.byteLength(choice.message.content) > MAX_RESPONSE_BYTES)
-      throw new Error('Source response exceeds the artifact budget.')
+      throw new GenerationContractError(
+        'generation_invalid_output',
+        GENERATION_ERROR_MESSAGES.generation_invalid_output,
+      )
     const files = parseFileTree(choice.message.content)
     return { files }
-  } catch {
-    throw new Error('Next.js generation failed. Check the selected model and complete source response.')
+  } catch (error) {
+    const code = classifyGenerationFailure(error)
+    throw new GenerationContractError(code, GENERATION_ERROR_MESSAGES[code])
   }
 }
 /** Edits a complete frozen revision through a versioned operations contract. */
@@ -215,12 +247,22 @@ export async function editApp(value: unknown): Promise<EditOutput> {
   const input = parseEditInput(value)
   try {
     const response = await client.chat.completions.create({
-      model: MODEL, temperature: 0.1, response_format: { type: 'json_object' },
+      model: MODEL,
+      temperature: 0.1,
+      max_completion_tokens: DEFAULT_GENERATION_MAX_COMPLETION_TOKENS,
+      response_format: { type: 'json_object' },
       messages: [{ role: 'system', content: EDIT_SYSTEM_PROMPT + '\n' + SKILL_AUTHORITY }, { role: 'user', content: attachmentPromptContent(JSON.stringify({ ...input, attachments_v1: undefined }), input.attachments_v1) }],
     }, { maxRetries: 0 })
     return parseEditCompletion(response.choices[0])
   } catch (error) {
     if (error instanceof EditContractError) throw error
+    if (
+      error instanceof InferenceTransportError ||
+      (typeof error === 'object' && error !== null && 'status' in error && typeof error.status === 'number')
+    ) {
+      const code = classifyGenerationFailure(error)
+      throw new GenerationContractError(code, GENERATION_ERROR_MESSAGES[code])
+    }
     throw new EditContractError('edit_model_error', 'Next.js edit generation failed. Check the selected model and structured response contract.', { cause: error })
   }
 }
