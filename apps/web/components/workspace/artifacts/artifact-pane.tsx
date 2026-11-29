@@ -511,24 +511,24 @@ export function ArtifactPane({
                 <p className="max-w-md text-center text-sm text-[var(--color-text-2)]">
                   {!state.buildId
                     ? "Choose a build from the revision menu to inspect its preview."
-                    : local.state.loading
-                      ? "Reading the current preview state. Your build and source remain available."
-                      : local.state.error
-                        ? local.state.error
-                        : !local.state.enabled
-                          ? "Local previews are turned off for this instance. Ask the instance administrator to enable them. Building your app does not require publishing."
-                          : !local.state.supported
-                            ? "Local preview supports Next.js and Laravel 13. Your build and code are preserved."
-                            : local.state.activePreview &&
-                                local.state.activePreview.buildId !==
-                                  state.buildId
-                              ? "A preview of another revision is still reserved. Prepare this revision to replace it."
-                              : local.state.preview
-                                ? local.state.preview.error ||
-                                  PREVIEW_HELP[local.state.preview.status]
-                                : phase.name === "success"
-                                  ? "Prepare a local preview of this build. Deployment is separate."
-                                  : "A successful build is needed for local preview."}
+                    : phase.name !== "success"
+                      ? "A successful build is needed for local preview."
+                      : local.state.loading
+                        ? "Reading the current preview state. Your build and source remain available."
+                        : local.state.error
+                          ? local.state.error
+                          : !local.state.enabled
+                            ? "Local previews are turned off for this instance. Ask the instance administrator to enable them. Building your app does not require publishing."
+                            : !local.state.supported
+                              ? "Local preview supports Next.js and Laravel 13. Your build and code are preserved."
+                              : local.state.activePreview &&
+                                  local.state.activePreview.buildId !==
+                                    state.buildId
+                                ? "A preview of another revision is still reserved. Prepare this revision to replace it."
+                                : local.state.preview
+                                  ? local.state.preview.error ||
+                                    PREVIEW_HELP[local.state.preview.status]
+                                  : "Prepare a local preview of this build. Deployment is separate."}
                 </p>
                 {state.buildId &&
                   phase.name === "success" &&
