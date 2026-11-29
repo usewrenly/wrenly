@@ -88,7 +88,7 @@ export function DatabaseWorkflowCard({
   card: WorkflowCard;
   projectId: string;
   canManage: boolean;
-  onView: (id: string) => void;
+  onView: (id: string, tab?: "preview" | "code" | "logs" | "database") => void;
 }): React.JSX.Element {
   const client = useQueryClient();
   const [busy, setBusy] = useState(false);
@@ -240,7 +240,22 @@ export function DatabaseWorkflowCard({
           <button
             type="button"
             className="ml-auto flex items-center gap-1 text-xs"
-            onClick={() => onView(card.buildId!)}
+            onClick={() => {
+              const targetTab = [
+                "blocked",
+                "review",
+                "setup",
+                "backup",
+                "migrating",
+              ].includes(card.state)
+                ? "database"
+                : ["building", "waiting_build"].includes(card.state)
+                  ? "logs"
+                  : card.state === "complete"
+                    ? "preview"
+                    : undefined;
+              onView(card.buildId!, targetTab);
+            }}
           >
             Open revision <ArrowUpRightIcon size={13} />
           </button>
