@@ -66,3 +66,20 @@ content hash (its **digest**) and asks the deployer to run that exact image. Thi
 rebuilding generated source with different dependencies or settings on the deployment
 server. Registry credentials are used for promotion; application secrets are supplied
 at runtime, rather than committed into source or included as build-time credentials.
+
+### Publishing stopped before runtime setup
+
+An interrupted attempt is not a reset button: a remote request might have completed.
+The instance owner can inspect its saved status and use **Recover this publishing attempt**
+in the preview details for the exact reconciliation command. Run it from the installation:
+
+```bash
+bun run --cwd apps/api reconcile-deployment DEPLOYMENT_UUID --confirm-remote-settled
+```
+
+Replace `DEPLOYMENT_UUID` with the ID shown for that attempt. Reconciliation checks saved
+provider identities and does not publish again. A Production source-sync failure with an
+empty runtime journal can use this command; any recorded runtime effect requires the
+Production recovery procedure instead. After successful reconciliation, reload status
+and explicitly choose **Publish this revision** for a new attempt. Keep the failed
+attempt as history rather than editing its recorded outcome manually.

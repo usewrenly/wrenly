@@ -4,6 +4,7 @@
  * Never exposes snapshots over HTTP or repeats remote mutations.
  */
 
+import { permitsPreRuntimeReconciliation } from "./pre-runtime-recovery";
 import { logger } from "../../../lib/logger";
 import type { db } from "@wrenly/db";
 import { eq } from "drizzle-orm";
@@ -36,10 +37,7 @@ export async function loadInterruptedDeployment(
         409,
         "Reconciliation requires an interrupted operation settled for at least 65 seconds.",
       );
-    if (
-      deployment.productionDatabaseBinding ||
-      deployment.productionRuntimeJournal
-    )
+    if (!permitsPreRuntimeReconciliation(deployment))
       throw new DeploymentStoreError(
         409,
         "Database-backed publishing requires its runtime recovery review; stateless reconciliation cannot release it.",
@@ -84,10 +82,7 @@ export async function finishInterruptedReconciliation(
         .from(deploymentResources)
         .where(eq(deploymentResources.projectId, original.deployment.projectId))
         .for("update");
-      if (
-        current?.productionDatabaseBinding ||
-        current?.productionRuntimeJournal
-      )
+      if (current && !permitsPreRuntimeReconciliation(current))
         throw new DeploymentStoreError(
           409,
           "Production runtime recovery must inspect all saved effects before releasing publishing.",
@@ -99,6 +94,10 @@ export async function finishInterruptedReconciliation(
         current.claimToken ||
         current.updatedAt.getTime() !==
           original.deployment.updatedAt.getTime() ||
+        JSON.stringify(current.productionDatabaseBinding) !==
+          JSON.stringify(original.deployment.productionDatabaseBinding) ||
+        JSON.stringify(current.productionRuntimeJournal) !==
+          JSON.stringify(original.deployment.productionRuntimeJournal) ||
         JSON.stringify(current.mutationIntent) !==
           JSON.stringify(original.deployment.mutationIntent) ||
         resources.updatedAt.getTime() !== original.resources.updatedAt.getTime()
