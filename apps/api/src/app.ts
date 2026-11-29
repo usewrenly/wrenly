@@ -20,6 +20,7 @@ import type { ProfilePictureHandlers } from "./modules/auth/profile/pictures/pro
 import type { ProjectSettingsHandlers } from "./modules/projects/settings/settings-http"
 import type { DatabaseCommandHandlers } from "./modules/databases/http/command-handlers"
 import type { ProviderConfigurationHandlers } from './modules/models/configuration/provider-configuration-http'
+import type { OpenRouterOAuthHandlers } from './modules/models/oauth/openrouter-pkce-http'
 import type { CatalogHandlers } from './modules/models/catalog/provider-catalog-http'
 import type { InvitationHandlers } from './modules/auth/invitations/invitation-http'
 import type { LegacyRecoveryHandlers } from './modules/auth/recovery/legacy-project-recovery-http'
@@ -65,6 +66,7 @@ export interface ApiHandlers {
   projectSettings?: ProjectSettingsHandlers
   transcription?: ReturnType<typeof createTranscriptionHttpHandlers>
   providerConfiguration?: ProviderConfigurationHandlers
+  openRouterOAuth?: OpenRouterOAuthHandlers
   catalog?: CatalogHandlers
   invitations?: InvitationHandlers
   legacyRecovery?: LegacyRecoveryHandlers
@@ -320,6 +322,11 @@ export function createApp(
     app.delete('/api/models/connections', c => configuration.remove(c.req.raw))
     app.post('/api/models/connections/probe', c => configuration.probe(c.req.raw))
     app.put('/api/models/default', c => configuration.saveDefault(c.req.raw))
+  }
+  if (handlers.openRouterOAuth) {
+    const oauth = handlers.openRouterOAuth
+    app.post('/api/models/oauth/openrouter/start', c => oauth.start(c.req.raw))
+    app.get('/api/models/oauth/openrouter/callback', c => oauth.callback(c.req.raw))
   }
   if (handlers.catalog) {
     app.get('/api/models/catalog', c => handlers.catalog!.search(c.req.raw))
