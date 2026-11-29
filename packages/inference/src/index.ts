@@ -23,6 +23,7 @@ export {
   parseLocalCliTool,
   pickLocalCliHostEnv,
   resolveLocalCliBinary,
+  discoverLocalCliModels,
   probeLocalCli,
   createCliInferenceFetch,
   type LocalCliTool,

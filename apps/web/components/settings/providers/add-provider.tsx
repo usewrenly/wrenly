@@ -204,7 +204,11 @@ export function AddProvider({
           not start generation.
         </p>
       </div>
-      <div className="flex flex-wrap gap-2" aria-label="Connection type">
+      <div
+        role="tablist"
+        aria-label="Connection type"
+        className="flex flex-nowrap items-center gap-1 overflow-x-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)] p-1"
+      >
         {(
           [
             ["ollama", "Local · Ollama"],
@@ -212,37 +216,36 @@ export function AddProvider({
             ["catalog", "Hosted provider"],
             ["custom", "Custom endpoint"],
           ] as const
-        ).map(([value, title]) => (
-          <Button
-            key={value}
-            className="provider-source-choice"
-            aria-label={title}
-            variant={source === value ? "default" : "outline"}
-            disabled={busy}
-            aria-pressed={source === value}
-            onClick={() => changeSource(value)}
-          >
-            {value === "ollama" ? (
-              <HardDriveIcon size={20} aria-hidden="true" />
-            ) : value === "local-cli" ? (
-              <TerminalIcon size={20} aria-hidden="true" />
-            ) : value === "catalog" ? (
-              <CloudIcon size={20} aria-hidden="true" />
-            ) : (
-              <SlidersHorizontalIcon size={20} aria-hidden="true" />
-            )}
-            <span>{title}</span>
-            <small>
-              {value === "ollama"
-                ? "Models on your server"
-                : value === "local-cli"
-                  ? "Codex, Claude or Gemini"
-                  : value === "catalog"
-                    ? "Find a hosted service"
-                    : "Use a compatible gateway"}
-            </small>
-          </Button>
-        ))}
+        ).map(([value, title]) => {
+          const active = source === value;
+          return (
+            <button
+              key={value}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              aria-label={title}
+              disabled={busy}
+              onClick={() => changeSource(value)}
+              className={`flex flex-1 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 py-2 text-xs font-medium transition-colors disabled:pointer-events-none disabled:opacity-50 ${
+                active
+                  ? "bg-[var(--color-surface)] text-[var(--color-text-1)] shadow-xs ring-1 ring-[var(--color-border)]"
+                  : "text-[var(--color-text-2)] hover:text-[var(--color-text-1)]"
+              }`}
+            >
+              {value === "ollama" ? (
+                <HardDriveIcon size={14} aria-hidden="true" />
+              ) : value === "local-cli" ? (
+                <TerminalIcon size={14} aria-hidden="true" />
+              ) : value === "catalog" ? (
+                <CloudIcon size={14} aria-hidden="true" />
+              ) : (
+                <SlidersHorizontalIcon size={14} aria-hidden="true" />
+              )}
+              <span>{title}</span>
+            </button>
+          );
+        })}
       </div>
       {source === "catalog" && (
         <div className="space-y-3">

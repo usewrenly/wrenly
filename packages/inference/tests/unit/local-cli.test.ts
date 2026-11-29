@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   createCliInferenceFetch,
+  discoverLocalCliModels,
   InferenceTransportError,
   LOCAL_CLI_DEFAULT_MODELS,
   localCliEndpoint,
@@ -41,13 +42,68 @@ describe("local CLI inference adapter", () => {
   });
 
   test("probeLocalCli checks auth status safely without spending tokens", async () => {
+    const emptyCodexHome = await mkdtemp(join(tmpdir(), "wrenly-codex-empty-"));
+    tempDirs.push(emptyCodexHome);
     const ready = await createMockCli(`echo "Logged in using ChatGPT"`);
     const result = await probeLocalCli("codex", undefined, {
       binaryOverride: ready,
-      env: { PATH: process.env.PATH },
+      env: { PATH: process.env.PATH, CODEX_HOME: emptyCodexHome },
     });
     expect(result.state).toBe("ready");
     expect(result.models).toEqual([...LOCAL_CLI_DEFAULT_MODELS.codex]);
+
+    const codexHome = await mkdtemp(join(tmpdir(), "wrenly-codex-cache-"));
+    tempDirs.push(codexHome);
+    await writeFile(
+      join(codexHome, "config.toml"),
+      `model = "gpt-6.2-sol"\n\n[projects."/tmp"]\ntrust_level = "trusted"\n`,
+    );
+    await writeFile(
+      join(codexHome, "models_cache.json"),
+      JSON.stringify({
+        models: [
+          { slug: "gpt-6-luna", visibility: "list", priority: 8 },
+          { slug: "gpt-reserve", visibility: "hide", priority: 1 },
+          { slug: "gpt-6.1-terra", visibility: "list", priority: 3 },
+          { slug: "invalid model with spaces", visibility: "list", priority: 0 },
+          { slug: "gpt-6.2-astra", visibility: "list", priority: 2 },
+        ],
+      }),
+    );
+    const discovered = await probeLocalCli("codex", undefined, {
+      binaryOverride: ready,
+      env: { PATH: process.env.PATH, CODEX_HOME: codexHome },
+    });
+    expect(discovered.state).toBe("ready");
+    expect(discovered.models).toEqual([
+      "default",
+      "gpt-6.2-sol",
+      "gpt-6.2-astra",
+      "gpt-6.1-terra",
+      "gpt-6-luna",
+    ]);
+
+    const claudeDir = await mkdtemp(join(tmpdir(), "wrenly-claude-cfg-"));
+    tempDirs.push(claudeDir);
+    await writeFile(join(claudeDir, "settings.json"), JSON.stringify({ model: "claude-sonnet-4-5" }));
+    expect(await discoverLocalCliModels("claude", { CLAUDE_CONFIG_DIR: claudeDir })).toEqual([
+      "default",
+      "claude-sonnet-4-5",
+      "sonnet",
+      "opus",
+      "haiku",
+    ]);
+
+    const geminiDir = await mkdtemp(join(tmpdir(), "wrenly-gemini-cfg-"));
+    tempDirs.push(geminiDir);
+    await writeFile(
+      join(geminiDir, "settings.json"),
+      JSON.stringify({ model: { name: "gemini-2.5-pro" } }),
+    );
+    expect(await discoverLocalCliModels("gemini", { GEMINI_CLI_HOME: geminiDir })).toEqual([
+      "default",
+      "gemini-2.5-pro",
+    ]);
 
     const loggedOut = await createMockCli(`echo "Not logged in" >&2; exit 1`);
     const bad = await probeLocalCli("codex", undefined, {

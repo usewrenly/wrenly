@@ -25,10 +25,195 @@ export const LOCAL_CLI_LABELS: Record<LocalCliTool, string> = {
 
 export const LOCAL_CLI_DEFAULT_MODELS: Record<LocalCliTool, readonly string[]> = {
   // Always keep "default" first so accounts use their configured CLI default unless overridden.
-  codex: ["default", "gpt-5.3-codex", "gpt-5.2-codex", "o4-mini"],
+  codex: ["default"],
   claude: ["default", "sonnet", "opus", "haiku"],
-  gemini: ["default", "gemini-2.5-pro", "gemini-2.5-flash"],
+  gemini: ["default"],
 };
+
+const MAX_CONFIG_FILE_BYTES = 64 * 1024;
+const MAX_MODEL_CACHE_BYTES = 2 * 1024 * 1024;
+const MAX_DISCOVERED_MODELS = 50;
+const SAFE_MODEL_ID_PATTERN = /^[A-Za-z0-9._:@/-]{1,120}$/;
+
+function isSafeModelId(value: unknown): value is string {
+  return (
+    typeof value === "string" && SAFE_MODEL_ID_PATTERN.test(value.trim())
+  );
+}
+
+async function readBoundedUtf8(
+  filePath: string,
+  maxBytes: number,
+): Promise<string | null> {
+  try {
+    const info = await stat(filePath);
+    if (!info.isFile() || info.size > maxBytes) return null;
+    return await readFile(filePath, "utf8");
+  } catch {
+    return null;
+  }
+}
+
+function appendUniqueModel(target: string[], seen: Set<string>, id: unknown): void {
+  if (target.length >= MAX_DISCOVERED_MODELS || !isSafeModelId(id)) return;
+  const trimmed = id.trim();
+  if (seen.has(trimmed)) return;
+  seen.add(trimmed);
+  target.push(trimmed);
+}
+
+function extractTopLevelTomlModel(toml: string): string | null {
+  for (const rawLine of toml.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#")) continue;
+    // Stop at the first [section] table so nested settings cannot override the root model.
+    if (line.startsWith("[")) break;
+    const match = line.match(/^model\s*=\s*"([^"#\r\n]+)"/);
+    if (match?.[1] && isSafeModelId(match[1])) {
+      return match[1].trim();
+    }
+  }
+  return null;
+}
+
+interface CodexCachedModelEntry {
+  slug: string;
+  visibility?: string;
+  priority: number;
+  index: number;
+}
+
+function extractCodexCachedModels(rawJson: string): string[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    return [];
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return [];
+  const rawModels = (parsed as { models?: unknown }).models;
+  if (!Array.isArray(rawModels)) return [];
+
+  const entries: CodexCachedModelEntry[] = [];
+  for (let index = 0; index < rawModels.length; index++) {
+    const item = rawModels[index];
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const entry = item as {
+      slug?: unknown;
+      visibility?: unknown;
+      priority?: unknown;
+    };
+    if (!isSafeModelId(entry.slug)) continue;
+    entries.push({
+      slug: entry.slug.trim(),
+      visibility:
+        typeof entry.visibility === "string" ? entry.visibility : undefined,
+      priority:
+        typeof entry.priority === "number" && Number.isFinite(entry.priority)
+          ? entry.priority
+          : Number.MAX_SAFE_INTEGER,
+      index,
+    });
+  }
+
+  const listed = entries.filter((entry) => entry.visibility === "list");
+  const visible =
+    listed.length > 0
+      ? listed
+      : entries.filter((entry) => entry.visibility !== "hide");
+  visible.sort((a, b) => a.priority - b.priority || a.index - b.index);
+  return visible.map((entry) => entry.slug);
+}
+
+/**
+ * Discovers live model choices from local CLI configuration and caches instead of
+ * relying on hardcoded slugs that become obsolete across CLI versions and accounts.
+ */
+export async function discoverLocalCliModels(
+  tool: LocalCliTool,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): Promise<string[]> {
+  const models: string[] = [];
+  const seen = new Set<string>();
+  appendUniqueModel(models, seen, "default");
+
+  if (tool === "codex") {
+    const codexHome =
+      env.CODEX_HOME || (env.HOME ? join(env.HOME, ".codex") : null);
+    if (codexHome) {
+      const configToml = await readBoundedUtf8(
+        join(codexHome, "config.toml"),
+        MAX_CONFIG_FILE_BYTES,
+      );
+      if (configToml) {
+        appendUniqueModel(models, seen, extractTopLevelTomlModel(configToml));
+      }
+      const cacheJson = await readBoundedUtf8(
+        join(codexHome, "models_cache.json"),
+        MAX_MODEL_CACHE_BYTES,
+      );
+      if (cacheJson) {
+        for (const slug of extractCodexCachedModels(cacheJson)) {
+          appendUniqueModel(models, seen, slug);
+        }
+      }
+    }
+    return models;
+  }
+
+  if (tool === "claude") {
+    const claudeDir =
+      env.CLAUDE_CONFIG_DIR || (env.HOME ? join(env.HOME, ".claude") : null);
+    if (claudeDir) {
+      const settingsRaw = await readBoundedUtf8(
+        join(claudeDir, "settings.json"),
+        MAX_CONFIG_FILE_BYTES,
+      );
+      if (settingsRaw) {
+        try {
+          const parsed = JSON.parse(settingsRaw) as { model?: unknown };
+          appendUniqueModel(models, seen, parsed.model);
+        } catch {
+          /* Ignore unreadable settings; aliases below remain usable. */
+        }
+      }
+    }
+    for (const alias of LOCAL_CLI_DEFAULT_MODELS.claude) {
+      appendUniqueModel(models, seen, alias);
+    }
+    return models;
+  }
+
+  const geminiDir =
+    env.GEMINI_CLI_HOME || (env.HOME ? join(env.HOME, ".gemini") : null);
+  if (geminiDir) {
+    const settingsRaw = await readBoundedUtf8(
+      join(geminiDir, "settings.json"),
+      MAX_CONFIG_FILE_BYTES,
+    );
+    if (settingsRaw) {
+      try {
+        const parsed = JSON.parse(settingsRaw) as { model?: unknown };
+        if (typeof parsed.model === "string") {
+          appendUniqueModel(models, seen, parsed.model);
+        } else if (
+          parsed.model &&
+          typeof parsed.model === "object" &&
+          !Array.isArray(parsed.model)
+        ) {
+          appendUniqueModel(
+            models,
+            seen,
+            (parsed.model as { name?: unknown }).name,
+          );
+        }
+      } catch {
+        /* Ignore unreadable settings; "default" remains available. */
+      }
+    }
+  }
+  return models;
+}
 
 // Host CLI auth lives in the user's home/XDG config directories, never in Wrenly app secrets.
 export const LOCAL_CLI_ENV_ALLOWLIST = [
@@ -279,7 +464,7 @@ export async function probeLocalCli(
     }
     return {
       state: "ready",
-      models: [...LOCAL_CLI_DEFAULT_MODELS[tool]],
+      models: await discoverLocalCliModels(tool, hostEnv),
     };
   } catch (error) {
     return {
