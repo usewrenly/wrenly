@@ -106,6 +106,14 @@ test("wrong origin, missing session and extra fields are refused before admissio
   expect(
     (await handlers.submit(request({ ...input, command: "execute" }))).status,
   ).toBe(400);
+  const badHost = await handlers.submit(
+    request({ ...input, target: { ...input.target, host: "127.0.0.1" } }),
+  );
+  expect(badHost.status).toBe(400);
+  expect(await badHost.json()).toEqual({
+    error:
+      "Use a private DNS hostname (for example pg.wrenly.internal), not an IP address like 127.0.0.1.",
+  });
   expect(
     (
       await handlers.submit(

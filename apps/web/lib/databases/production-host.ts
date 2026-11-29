@@ -7,15 +7,45 @@ import {
 } from "@wrenly/db/production-host-contract";
 import { apiFetch } from "../api";
 import { readProductionCreationBody } from "./production-creation";
+import {
+  readProductionServerError,
+  type ProductionSetupErrorReason,
+} from "./production-connection";
 const DEADLINE_MS = 15000;
+
+/** Formats client-side deployment host validation issues cleanly without touching secrets. */
+export function formatHostValidationError(error: z.ZodError): string {
+  const path = error.issues[0]?.path.join(".") ?? "";
+  if (path === "target.host")
+    return "Use a private DNS hostname (for example host.wrenly.internal), not an IP address like 127.0.0.1.";
+  if (path === "target.port")
+    return "Enter an SSH port number between 1 and 65535.";
+  if (path === "target.user")
+    return "Enter a valid lowercase Linux SSH username.";
+  if (path === "target.hostKey")
+    return "Paste a valid Ed25519 host public key starting with ssh-ed25519.";
+  if (path === "serverId") return "Enter a valid Coolify server ID.";
+  if (path === "privateKey")
+    return "Paste a valid OpenSSH private key block.";
+  if (path === "confirmTarget")
+    return "Check the confirmation box before saving.";
+  return "Review the deployment host fields and confirmation box before saving.";
+}
+
 export class ProductionHostError extends Error {
-  constructor(readonly reason: "unavailable" | "rejected" | "unknown") {
+  constructor(
+    readonly reason: ProductionSetupErrorReason,
+    message?: string,
+  ) {
     super(
-      reason === "unavailable"
-        ? "Deployment host setup is not enabled on this instance."
-        : reason === "rejected"
-          ? "This request was refused. Check current setup before reviewing again."
-          : "The deployment host request could not be confirmed. Check its saved status before submitting another.",
+      message ??
+        (reason === "unavailable"
+          ? "Deployment host setup is not enabled on this instance."
+          : reason === "rejected"
+            ? "This request was refused. Check current setup before reviewing again."
+            : reason === "not_found"
+              ? "Saved deployment host request was not found."
+              : "The deployment host request could not be confirmed. Check its saved status before submitting another."),
     );
   }
 }
@@ -37,10 +67,20 @@ export async function readProductionHost(
       { cache: "no-store", signal: deadline },
     );
     if (!response.ok) {
+      if (response.status === 404) {
+        if (!requestId) {
+          await response.body?.cancel();
+          throw new ProductionHostError("unavailable");
+        }
+        const serverError = await readProductionServerError(response, deadline);
+        throw new ProductionHostError(
+          serverError === "Connection request not found."
+            ? "not_found"
+            : "unknown",
+        );
+      }
       await response.body?.cancel();
-      throw new ProductionHostError(
-        response.status === 404 && !requestId ? "unavailable" : "unknown",
-      );
+      throw new ProductionHostError("unknown");
     }
     const state = ProductionRuntimeHostState.nullable().parse(
       await readProductionCreationBody(response, deadline),
@@ -70,12 +110,12 @@ export async function submitProductionHost(
       signal: deadline,
     });
     if (!response.ok) {
+      if ([400, 401, 403, 409, 413, 415, 429].includes(response.status)) {
+        const serverError = await readProductionServerError(response, deadline);
+        throw new ProductionHostError("rejected", serverError ?? undefined);
+      }
       await response.body?.cancel();
-      throw new ProductionHostError(
-        [400, 401, 403, 409, 413, 415, 429].includes(response.status)
-          ? "rejected"
-          : "unknown",
-      );
+      throw new ProductionHostError("unknown");
     }
     const receipt = ProductionRuntimeHostReceipt.parse(
       await readProductionCreationBody(response, deadline),

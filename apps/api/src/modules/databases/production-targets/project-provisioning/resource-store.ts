@@ -57,7 +57,7 @@ export async function attachProductionProjectResource(input: {
   z.uuid().parse(input.provisionId);
   return accessContext.run({ principal: input.principal }, async () => {
     await input.database.transaction(async (tx) => {
-      await lockDatabaseQueues(tx);
+      await lockDatabaseQueues(tx, { wait: true });
       await requireProductionProjectOwner(tx, input.projectId, input.principal);
     });
     const projectKey = await loadProductionProjectKey(
@@ -73,7 +73,7 @@ export async function attachProductionProjectResource(input: {
       Boolean(existing),
     );
     return input.database.transaction(async (tx) => {
-      await lockDatabaseQueues(tx);
+      await lockDatabaseQueues(tx, { wait: true });
       const [saved] = await tx
         .select()
         .from(provisions)
@@ -241,7 +241,7 @@ export async function loadProductionResourceExecution(
     true,
   );
   return database.transaction(async (tx) => {
-    await lockDatabaseQueues(tx);
+    await lockDatabaseQueues(tx, { wait: true });
     const [operation] = await tx
       .select()
       .from(appDatabaseOperations)
@@ -344,7 +344,7 @@ export async function saveProductionResourceNetwork(
   if (!/^[a-f0-9]{64}$/.test(networkId))
     throw new Error("Invalid Production broker network.");
   await database.transaction(async (tx) => {
-    await lockDatabaseQueues(tx);
+    await lockDatabaseQueues(tx, { wait: true });
     const [operation] = await tx
       .select()
       .from(appDatabaseOperations)
@@ -392,7 +392,7 @@ export async function saveProductionResourceSchema(
   if (!/^[a-f0-9]{64}$/.test(schemaDigest))
     throw new Error("Invalid Production schema digest.");
   await database.transaction(async (tx) => {
-    await lockDatabaseQueues(tx);
+    await lockDatabaseQueues(tx, { wait: true });
     const [operation] = await tx
       .select()
       .from(appDatabaseOperations)

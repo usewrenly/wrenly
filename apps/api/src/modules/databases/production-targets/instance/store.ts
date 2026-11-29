@@ -133,7 +133,7 @@ export async function admitInstanceProductionConnection(
   // Never create an instance key directory on behalf of an unauthorized account.
   await asPrincipal(principal, () =>
     database.transaction(async (tx) => {
-      await lockDatabaseQueues(tx);
+      await lockDatabaseQueues(tx, { wait: true });
       await owner(tx, principal);
     }),
   );
@@ -145,7 +145,7 @@ export async function admitInstanceProductionConnection(
   );
   return asPrincipal(principal, () =>
     database.transaction(async (tx) => {
-      await lockDatabaseQueues(tx);
+      await lockDatabaseQueues(tx, { wait: true });
       await owner(tx, principal);
       const [replay] = await tx
         .select()
@@ -222,7 +222,7 @@ export async function readInstanceProductionConnection(
 } | null> {
   return asPrincipal(principal, () =>
     database.transaction(async (tx) => {
-      await lockDatabaseQueues(tx);
+      await lockDatabaseQueues(tx, { wait: true });
       await owner(tx, principal);
       if (requestId !== undefined) z.uuid().parse(requestId);
       const [saved] = await tx
@@ -257,7 +257,7 @@ export async function claimInstanceProductionConnection(
   database: Connection,
 ): Promise<InstanceConnectionClaim | null> {
   return database.transaction(async (tx) => {
-    await lockDatabaseQueues(tx);
+    await lockDatabaseQueues(tx, { wait: true });
     await tx
       .update(productionDatabaseConnections)
       .set({ status: "needs_review", errorCode: "verification_interrupted" })
@@ -343,7 +343,7 @@ export async function loadInstanceProductionConnection(
   const key = await encryptionKey(database, directory);
   return asPrincipal(claim.principal, () =>
     database.transaction(async (tx) => {
-      await lockDatabaseQueues(tx);
+      await lockDatabaseQueues(tx, { wait: true });
       const saved = await claimed(tx, claim);
       return {
         target: saved.target,
@@ -374,7 +374,7 @@ export async function finishInstanceProductionConnection(
 ): Promise<InstanceConnectionReceipt> {
   return asPrincipal(claim.principal, () =>
     database.transaction(async (tx) => {
-      await lockDatabaseQueues(tx);
+      await lockDatabaseQueues(tx, { wait: true });
       const saved = await claimed(tx, claim);
       const verified =
         outcome.status === "verified"
@@ -444,7 +444,7 @@ export async function acknowledgeInstanceConnectionCheck(
   z.uuid().parse(connectionId);
   return asPrincipal(principal, () =>
     database.transaction(async (tx) => {
-      await lockDatabaseQueues(tx);
+      await lockDatabaseQueues(tx, { wait: true });
       await owner(tx, principal);
       const [saved] = await tx
         .select()

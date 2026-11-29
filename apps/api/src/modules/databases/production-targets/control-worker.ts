@@ -11,7 +11,7 @@ export interface ProductionControlStages {
 /** Each adapter must claim saved work and preserve uncertain effects; this loop never retries a provider mutation itself. */
 export function startProductionControlWorker(input: {
   stages: ProductionControlStages;
-  log: (stage: keyof ProductionControlStages) => void;
+  log: (stage: keyof ProductionControlStages, errorName?: string) => void;
   pollMs?: number;
 }): { stop: () => Promise<void> } {
   let stopping = false,
@@ -36,8 +36,13 @@ export function startProductionControlWorker(input: {
         ]);
         try {
           worked = (await input.stages[stage](signal)) || worked;
-        } catch {
-          if (!stopping) input.log(stage);
+        } catch (error) {
+          if (!stopping) {
+            input.log(
+              stage,
+              error instanceof Error ? error.name : "UnknownError",
+            );
+          }
         } finally {
           active = undefined;
         }
