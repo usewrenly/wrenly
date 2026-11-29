@@ -430,15 +430,25 @@ export function Workspace({
       retryBase.current = null;
     }
   }, [execution.state.buildId, chooseBuild]);
-  const viewBuild = (id: string): void => {
+  const viewBuild = (
+    id: string,
+    tab?: "preview" | "code" | "logs" | "database",
+  ): void => {
     chooseBuild(id);
-    setMobileView(artifactTab);
+    const saved = builds.find((build) => build.id === id);
+    const fallbackTab: "preview" | "code" | "logs" | "database" =
+      saved?.status === "success" ? "preview" : "logs";
+    const nextTab =
+      tab === "database" && !databaseEnabled
+        ? "logs"
+        : (tab ?? fallbackTab);
+    setArtifactTab(nextTab);
+    setMobileView(nextTab);
     if (
       execution.state.buildId === id &&
       execution.state.phase.name === "failed" &&
       execution.state.phase.outcomeUnknown
     ) {
-      const saved = builds.find((build) => build.id === id);
       if (saved) execution.hydrate(saved);
     }
   };
