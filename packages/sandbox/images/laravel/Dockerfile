@@ -8,6 +8,7 @@ RUN setcap -r /usr/local/bin/frankenphp
 COPY --from=composer /usr/bin/composer /usr/local/bin/composer
 COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
 COPY Caddyfile verify.ts migrate.php migration-watchdog.ts /wrenly/
+RUN chmod 0444 /wrenly/Caddyfile /wrenly/verify.ts /wrenly/migrate.php /wrenly/migration-watchdog.ts
 WORKDIR /app
 ENTRYPOINT []
 CMD ["frankenphp", "run", "--config", "/wrenly/Caddyfile"]
