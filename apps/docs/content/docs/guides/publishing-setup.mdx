@@ -33,7 +33,16 @@ docker build -t wrenly/laravel-runtime:13-php8.4 packages/sandbox/images/laravel
 
 ## Step 1 · Configure Gitea
 
-From your Wrenly repository root:
+If you installed Wrenly with `@wrenly/cli`, your installation already runs a dedicated PostgreSQL
+container on port `65433`. Start **only** Gitea from your installation root (or run
+`docker start wrenly-gitea` if the container already exists from an earlier setup):
+
+```bash
+docker compose -f docker-compose.dev.yml up -d gitea
+```
+
+If you are running directly from a manual source checkout without `@wrenly/cli`, start both
+PostgreSQL and Gitea instead:
 
 ```bash
 docker compose -f docker-compose.dev.yml up -d postgres gitea
@@ -86,11 +95,13 @@ WRENLY_REGISTRY_PASSWORD=PASTE_YOUR_REGISTRY_PASSWORD
 
 ## Step 3 · Connect Coolify
 
-1. Open Coolify (`http://localhost:8000`) and create a project (for example `wrenly-apps`) with
-   a `production` environment.
-2. Copy the **Project UUID** from the Coolify project URL or settings.
+1. Open Coolify (`http://localhost:8000`) and ensure the **API** is enabled in instance settings.
+   Also confirm `coolify-proxy` can bind ports `80` and `443` (stop or move any conflicting local
+   proxy such as HAProxy or Nginx on those ports).
+2. Create a project (for example `wrenly-apps`) with a `production` environment and copy its
+   **Project UUID** from the Coolify project URL or settings.
 3. Open **Servers**, select the target server (typically `localhost`), and copy its **Server UUID**.
-4. Open **Keys & Tokens → API tokens** and create an API token.
+4. Open **Keys & Tokens → API tokens** and create a token with read/write permissions.
 5. Add the Coolify configuration to your root `.env`:
 
 ```dotenv
@@ -108,18 +119,23 @@ WRENLY_COOLIFY_ENVIRONMENT=production
 docker login 127.0.0.1:5001
 ```
 
-## Step 4 · Generate the deployment encryption key and enable publishing
+## Step 4 · Verify the deployment encryption key and enable publishing
 
-Generate a 32-byte hex key used to encrypt per-deployment environment secrets:
+If you installed Wrenly with `@wrenly/cli`, `WRENLY_DEPLOY_ENCRYPTION_KEY` is already generated
+in your root `.env`. **Keep that existing value** — replacing it breaks the CLI configuration check.
+
+On manual source checkouts where `WRENLY_DEPLOY_ENCRYPTION_KEY` is not yet set, generate a
+32-byte hex key:
 
 ```bash
 openssl rand -hex 32
 ```
 
-Add the key and enable publishing in your root `.env`, then restart Wrenly:
+Ensure `WRENLY_DEPLOY_ENCRYPTION_KEY` is set, enable publishing in your root `.env`, and restart
+Wrenly:
 
 ```dotenv
-WRENLY_DEPLOY_ENCRYPTION_KEY=PASTE_GENERATED_KEY
+WRENLY_DEPLOY_ENCRYPTION_KEY=KEEP_CLI_KEY_OR_PASTE_GENERATED_KEY
 WRENLY_PUBLISHING_ENABLED=true
 ```
 
