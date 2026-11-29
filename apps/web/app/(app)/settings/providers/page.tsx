@@ -2,7 +2,12 @@
 // Coordinates owner-reviewed connection setup while server endpoints enforce credential access.
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { LayoutGridIcon, SearchIcon, TableIcon } from "lucide-react";
+import {
+  LayoutGridIcon,
+  RefreshCwIcon,
+  SearchIcon,
+  TableIcon,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ImportEnvironmentProvider } from "@/components/settings/providers/import-environment-provider";
 import { AddProvider } from "@/components/settings/providers/add-provider";
@@ -266,14 +271,21 @@ export default function ProviderSettingsPage(): React.JSX.Element {
               </div>
               <Button
                 variant="outline"
+                size="icon"
                 disabled={busy}
+                aria-label="Refresh saved connections"
+                title="Refresh saved connections"
                 onClick={() => {
                   setPageNotice("");
                   setActionError("");
                   setReload((value) => value + 1);
                 }}
               >
-                Refresh saved connections
+                <RefreshCwIcon
+                  size={15}
+                  className={busy ? "animate-spin" : undefined}
+                  aria-hidden="true"
+                />
               </Button>
             </div>
 

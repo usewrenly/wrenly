@@ -55,6 +55,18 @@ export {
 } from "./contracts/edit-contract";
 
 export {
+  PROVIDER_ERROR_CODES,
+  GENERATION_ERROR_CODES,
+  GENERATION_ERROR_MESSAGES,
+  NON_RETRYABLE_GENERATION_ERROR_CODES,
+  GenerationContractError,
+  classifyProviderHttpStatus,
+  classifyGenerationFailure,
+  type ProviderErrorCode,
+  type GenerationErrorCode,
+} from "./contracts/generation-errors";
+
+export {
   ATTACHMENT_LIMITS,
   AttachmentPolicyError,
   validateAttachmentBatch,

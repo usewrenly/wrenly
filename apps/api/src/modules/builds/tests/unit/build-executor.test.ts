@@ -10,6 +10,7 @@ import type {
 import type { AgentInput } from "../../../mcp/agent-client";
 import { laravelFixture } from "../../../../../../../packages/sandbox/tests/laravel-fixture";
 import { BuildExecutionInterruptedError } from "../../execution/build-interruption";
+import { McpGenerationToolError } from "../../../mcp/mcp-generation";
 
 test("unknown database work stops repair and preserves the interruption identity", async () => {
   const f = fixture();
@@ -254,6 +255,28 @@ describe("claimed build attempts", () => {
         f.dependencies,
       ),
     ).rejects.toThrow("safely");
+    expect(f.requests).toHaveLength(1);
+  });
+  test("non-retryable provider errors stop immediately after one attempt", async () => {
+    const f = fixture();
+    let generations = 0;
+    f.dependencies.generate = async (_stack, input) => {
+      generations++;
+      f.requests.push(input);
+      throw new McpGenerationToolError(
+        "provider_rate_limited",
+        "The model provider rate-limited this request (HTTP 429 — token or request limit reached).",
+        false,
+      );
+    };
+    const outcome = await executeClaimedBuild(
+      f.claim,
+      new AbortController().signal,
+      f.dependencies,
+    );
+    expect(outcome.status).toBe("failed");
+    expect(outcome).toHaveProperty("error", expect.stringContaining("rate-limited"));
+    expect(generations).toBe(1);
     expect(f.requests).toHaveLength(1);
   });
 });

@@ -11,8 +11,19 @@ import { skillGuidanceMessage, SKILL_AUTHORITY, type SkillGuidance } from "@wren
 
 import OpenAI from 'openai'
 import { LARAVEL_SKELETON } from './skeleton'
-import { createCliInferenceFetch, createInferenceFetch, isLocalCliTool } from '@wrenly/inference'
-import { parseEditInput, parseEditCompletion, EditContractError, type EditOutput } from '@wrenly/inference'
+import {
+  classifyGenerationFailure,
+  createCliInferenceFetch,
+  createInferenceFetch,
+  EditContractError,
+  GENERATION_ERROR_MESSAGES,
+  GenerationContractError,
+  InferenceTransportError,
+  isLocalCliTool,
+  parseEditCompletion,
+  parseEditInput,
+  type EditOutput,
+} from '@wrenly/inference'
 import { EDIT_SYSTEM_PROMPT } from './edit-prompt'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -60,6 +71,8 @@ const client = new OpenAI({
 
 const MODEL = process.env.WRENLY_MODEL_NAME ?? 'qwen2.5-coder:14b'
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+// Reasoning models and providers such as Groq default to 2,048 completion tokens
+// when omitted, exhausting the budget in reasoning before emitting app source.
 const DEFAULT_GENERATION_MAX_COMPLETION_TOKENS = 16384
 
 function resolveMaxOutputTokens(): number {
@@ -166,8 +179,9 @@ function parseFileTree(response: string): FileTree {
   const end = cleaned.lastIndexOf(']')
 
   if (start === -1 || end === -1 || end < start) {
-    throw new Error(
-      `LLM response contains no JSON array. Preview: ${cleaned.slice(0, 200)}`
+    throw new GenerationContractError(
+      'generation_invalid_json',
+      GENERATION_ERROR_MESSAGES.generation_invalid_json,
     )
   }
 
@@ -177,13 +191,18 @@ function parseFileTree(response: string): FileTree {
   try {
     parsed = JSON.parse(cleaned)
   } catch (err) {
-    throw new Error(
-      `LLM response is not valid JSON: ${err instanceof Error ? err.message : String(err)}`
+    throw new GenerationContractError(
+      'generation_invalid_json',
+      GENERATION_ERROR_MESSAGES.generation_invalid_json,
+      { cause: err },
     )
   }
 
   if (!Array.isArray(parsed)) {
-    throw new Error('LLM response parsed but is not an array')
+    throw new GenerationContractError(
+      'generation_invalid_output',
+      GENERATION_ERROR_MESSAGES.generation_invalid_output,
+    )
   }
 
   const files: FileTree = []
@@ -194,7 +213,10 @@ function parseFileTree(response: string): FileTree {
       typeof (item as Record<string, unknown>).path !== 'string' ||
       typeof (item as Record<string, unknown>).content !== 'string'
     ) {
-      throw new Error(`Invalid file entry: ${JSON.stringify(item)}`)
+      throw new GenerationContractError(
+        'generation_invalid_output',
+        GENERATION_ERROR_MESSAGES.generation_invalid_output,
+      )
     }
     const entry = item as { path: string; content: string }
     files.push({ path: entry.path, content: entry.content })
@@ -293,17 +315,33 @@ export async function generateApp(value: unknown): Promise<AgentOutput> {
       }),
     )
     const choice = response.choices[0]
+    if (choice?.finish_reason === 'length')
+      throw new GenerationContractError(
+        'generation_response_truncated',
+        GENERATION_ERROR_MESSAGES.generation_response_truncated,
+      )
     if (choice?.finish_reason !== 'stop' || choice.message.refusal || !choice.message.content)
-      throw new Error('Laravel generation did not return a complete response.')
+      throw new GenerationContractError(
+        'generation_response_unfinished',
+        GENERATION_ERROR_MESSAGES.generation_response_unfinished,
+      )
     if (Buffer.byteLength(choice.message.content) > MAX_RESPONSE_BYTES)
-      throw new Error('Laravel source response exceeds the artifact budget.')
+      throw new GenerationContractError(
+        'generation_invalid_output',
+        GENERATION_ERROR_MESSAGES.generation_invalid_output,
+      )
     const generated = repairJsonFiles(parseFileTree(choice.message.content))
     const paths = new Set(generated.map(file => file.path))
-    if (paths.size !== generated.length) throw new Error('Duplicate generated source paths.')
+    if (paths.size !== generated.length)
+      throw new GenerationContractError(
+        'generation_invalid_output',
+        GENERATION_ERROR_MESSAGES.generation_invalid_output,
+      )
     return { files: [...LARAVEL_SKELETON.filter(file => !paths.has(file.path)), ...generated],
       build_command: 'php artisan view:cache', start_command: 'frankenphp run --config /wrenly/Caddyfile' }
-  } catch {
-    throw new Error('Laravel generation failed. Check the selected model and complete source response.')
+  } catch (error) {
+    const code = classifyGenerationFailure(error)
+    throw new GenerationContractError(code, GENERATION_ERROR_MESSAGES[code])
   }
 }
 
@@ -329,6 +367,13 @@ export async function editApp(value: unknown): Promise<EditOutput> {
     return parseEditCompletion(response.choices[0])
   } catch (error) {
     if (error instanceof EditContractError) throw error
+    if (
+      error instanceof InferenceTransportError ||
+      (typeof error === 'object' && error !== null && 'status' in error && typeof error.status === 'number')
+    ) {
+      const code = classifyGenerationFailure(error)
+      throw new GenerationContractError(code, GENERATION_ERROR_MESSAGES[code])
+    }
     throw new EditContractError('edit_model_error', 'Laravel editing model request failed.')
   }
 }

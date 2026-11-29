@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
-import { resolveRuntimeHostAddresses } from "./transport";
+import {
+  normalizeOpenSshPrivateKey,
+  resolveRuntimeHostAddresses,
+} from "./transport";
 const signal = (): AbortSignal => AbortSignal.timeout(1000);
 test("host resolution pins the complete private IPv4 set and rejects mixed or invalid answers", async () => {
   expect(
@@ -49,4 +52,14 @@ test("host resolution cancellation and invalid hostnames stop before an authenti
     }),
   ).rejects.toThrow();
   expect(lookups).toBe(0);
+});
+test("normalizeOpenSshPrivateKey normalizes CRLF and enforces a trailing newline", () => {
+  expect(
+    normalizeOpenSshPrivateKey(
+      "-----BEGIN OPENSSH PRIVATE KEY-----\r\nabc\r\n-----END OPENSSH PRIVATE KEY-----",
+    ),
+  ).toBe(
+    "-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----\n",
+  );
+  expect(normalizeOpenSshPrivateKey("   \r\n  ")).toBe("");
 });

@@ -19,6 +19,14 @@ const LOCAL_CLI_OPTIONS: ReadonlyArray<{ id: LocalCliChoice; title: string; subt
 ];
 const SEARCH_DELAY_MS = 300;
 const PAGE_SIZE = 20;
+const OAUTH_ERRORS: Record<string, string> = {
+  cancelled: "OpenRouter OAuth authorization was cancelled before saving.",
+  missing_code: "OpenRouter did not return an authorization code. Try again or paste an API key.",
+  auth_required: "Sign in as the instance owner before finishing OpenRouter OAuth.",
+  state_invalid: "OpenRouter authorization expired or was already used. Start connecting again.",
+  owner_mismatch: "Only the owner who started OpenRouter OAuth can complete it.",
+  exchange_failed: "Could not complete OpenRouter OAuth key exchange. Try again or paste an API key.",
+};
 /** Guides explicit provider creation without persisting credentials in the browser. */
 export function AddProvider({
   localCliEnabled = false,
@@ -48,6 +56,60 @@ export function AddProvider({
   const [notice, setNotice] = useState("");
   const [saved, setSaved] = useState(false);
   const requestId = useRef<string | null>(null);
+  const onSavedRef = useRef(onSaved);
+  onSavedRef.current = onSaved;
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const oauthStatus = params.get("oauth");
+    const oauthError = params.get("oauth_error");
+    if (!oauthStatus && !oauthError) return;
+    params.delete("oauth");
+    params.delete("oauth_error");
+    const cleanQuery = params.toString();
+    window.history.replaceState(
+      {},
+      "",
+      `${window.location.pathname}${cleanQuery ? `?${cleanQuery}` : ""}`,
+    );
+    if (oauthStatus === "openrouter-connected") {
+      setNotice("OpenRouter connected via OAuth.");
+      onSavedRef.current();
+    } else if (oauthError) {
+      setSource("catalog");
+      setError(
+        OAUTH_ERRORS[oauthError] ??
+          "OpenRouter OAuth connection could not be completed.",
+      );
+    }
+  }, []);
+  const startOpenRouterOAuth = async (): Promise<void> => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const reply = await providerSettingsRequest(
+        "/api/models/oauth/openrouter/start",
+        "POST",
+        label.trim() ? { label: label.trim() } : {},
+      );
+      if (
+        !reply ||
+        typeof reply !== "object" ||
+        Array.isArray(reply) ||
+        typeof (reply as { authorizeUrl?: unknown }).authorizeUrl !== "string"
+      ) {
+        throw new Error("OpenRouter authorization URL could not be prepared.");
+      }
+      window.location.assign((reply as { authorizeUrl: string }).authorizeUrl);
+    } catch (failure) {
+      setError(
+        failure instanceof Error
+          ? failure.message
+          : "OpenRouter OAuth could not be started.",
+      );
+      setBusy(false);
+    }
+  };
   const resetRequest = (): void => {
     requestId.current = null;
     setError("");
@@ -360,6 +422,20 @@ export function AddProvider({
                   <p className="break-all font-mono text-xs">
                     {selected.provider.endpoint}
                   </p>
+                  {selected.provider.id === "openrouter" && (
+                    <div className="pt-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() => {
+                          void startOpenRouterOAuth();
+                        }}
+                      >
+                        Connect with OpenRouter (OAuth)
+                      </Button>
+                    </div>
+                  )}
                 </>
               ) : (
                 <p>

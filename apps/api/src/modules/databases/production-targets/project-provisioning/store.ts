@@ -131,7 +131,7 @@ export async function admitProjectProductionProvision(
   const input = Confirmation.parse(raw);
   return accessContext.run({ principal: actor }, async () => {
     await database.transaction(async (tx) => {
-      await lockDatabaseQueues(tx);
+      await lockDatabaseQueues(tx, { wait: true });
       await requireProductionProjectOwner(
         tx,
         projectId,
@@ -144,7 +144,7 @@ export async function admitProjectProductionProvision(
       .update(JSON.stringify([projectId, actor.userId, input]))
       .digest("hex");
     return database.transaction(async (tx) => {
-      await lockDatabaseQueues(tx);
+      await lockDatabaseQueues(tx, { wait: true });
       await requireProductionProjectOwner(
         tx,
         projectId,
@@ -268,7 +268,7 @@ export async function claimProjectProductionProvision(
   database: Connection,
 ): Promise<ProjectProvisionClaim | null> {
   return database.transaction(async (tx) => {
-    await lockDatabaseQueues(tx);
+    await lockDatabaseQueues(tx, { wait: true });
     await tx
       .update(productionDatabaseProvisions)
       .set({ status: "needs_review", errorCode: "sql_creation_interrupted" })
@@ -408,7 +408,7 @@ export async function beginProjectProductionPhase(
   );
   return accessContext.run({ principal: claim.principal }, () =>
     database.transaction(async (tx) => {
-      await lockDatabaseQueues(tx);
+      await lockDatabaseQueues(tx, { wait: true });
       const saved = await claimed(tx, claim);
       if (
         saved.effectPhase ||
@@ -477,7 +477,7 @@ export async function finishProjectProductionPhase(
   ProductionProvisionPhase.parse(phase);
   return accessContext.run({ principal: claim.principal }, () =>
     database.transaction(async (tx) => {
-      await lockDatabaseQueues(tx);
+      await lockDatabaseQueues(tx, { wait: true });
       const saved = await claimed(tx, claim);
       if (
         saved.effectPhase !== phase ||

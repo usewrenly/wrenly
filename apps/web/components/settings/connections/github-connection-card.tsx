@@ -266,22 +266,27 @@ function PersonalGitHubConnection({
     <article className={`connection-card ${styles.github}`}>
       <Image src="/connectors/github.svg" alt="" width={24} height={24} />
       <div className={styles.body}>
-        <div className={styles.githubHeader}>
-          <h2>GitHub</h2>
-          {status.isPending ? (
-            <span className="connection-state">Checking connection…</span>
-          ) : current?.connection ? (
-            <span className={styles.badgeActive}>
-              <span className={styles.dotActive} aria-hidden="true" />
-              Connected · {current.connection.login}
-            </span>
-          ) : current?.app ? (
-            <span className={styles.badgeAvailable}>
-              Ready to connect account
-            </span>
-          ) : (
-            <span className={styles.badgeWarning}>Not registered</span>
-          )}
+        <div className={styles.githubTopRow}>
+          <div className={styles.githubHeader}>
+            <h2>GitHub</h2>
+            {status.isPending ? (
+              <span className="connection-state">Checking connection…</span>
+            ) : current?.connection ? (
+              <span className={styles.badgeActive}>
+                <span className={styles.dotActive} aria-hidden="true" />
+                Connected · {current.connection.login}
+              </span>
+            ) : current?.app ? (
+              <span className={styles.badgeAvailable}>
+                Ready to connect account
+              </span>
+            ) : (
+              <span className={styles.badgeWarning}>App not registered</span>
+            )}
+          </div>
+          <DocumentationLink guide="guides/github">
+            GitHub guide →
+          </DocumentationLink>
         </div>
         <p>
           {current?.connection
@@ -289,20 +294,23 @@ function PersonalGitHubConnection({
             : "Connect your own GitHub account to import apps and push reviewed changes. Each member controls their own repository access."}
         </p>
         {outcome === "registered" ? (
-          <p role="status">
-            GitHub App registered. Now connect your account and choose
-            repository access.
+          <p role="status" className={styles.alertSuccess}>
+            <span className={styles.dotActive} aria-hidden="true" />
+            <span>
+              GitHub App registered. Now connect your account and choose
+              repository access.
+            </span>
           </p>
         ) : null}
         {outcome === "failed" ? (
-          <p role="alert">
+          <p role="alert" className={styles.alertError}>
             GitHub setup did not complete. Check the connection below before
             starting again.
           </p>
         ) : null}
         {status.isError ? (
-          <div role="alert">
-            <p>
+          <div role="alert" className="space-y-3">
+            <p className={styles.alertError}>
               Connection status is unavailable. Apply the latest database
               migrations if this instance was just updated.
             </p>
@@ -313,14 +321,21 @@ function PersonalGitHubConnection({
         ) : null}
         {current && !current.app ? (
           current.canRegister ? (
-            <div className="space-y-3 rounded-xl border border-border bg-muted/30 p-4">
-              <h3 className="font-medium">01 · Register this instance</h3>
-              <p className="text-sm text-muted-foreground">
-                Create a GitHub App once for this Wrenly instance. GitHub will
-                ask you to confirm its name and source permissions.
-              </p>
+            <div className={styles.githubStepBox}>
+              <div className={styles.githubStepHeading}>
+                <span className={styles.pipelineStep} aria-hidden="true">
+                  01
+                </span>
+                <div>
+                  <h3>Register this instance</h3>
+                  <p>
+                    Create a GitHub App once for this Wrenly instance. GitHub
+                    will ask you to confirm its name and source permissions.
+                  </p>
+                </div>
+              </div>
               <label className="block space-y-2">
-                <span className="text-sm">GitHub App name</span>
+                <span className="text-sm font-medium">GitHub App name</span>
                 <Input
                   value={name}
                   maxLength={80}
@@ -328,73 +343,85 @@ function PersonalGitHubConnection({
                   disabled={busy}
                 />
               </label>
-              <label className="flex items-start gap-2 text-sm">
+              <label className="flex items-start gap-2.5 text-sm leading-relaxed text-[var(--color-text-2)]">
                 <input
                   type="checkbox"
+                  className="mt-1"
                   checked={allowOtherAccounts}
                   onChange={(event) =>
                     setAllowOtherAccounts(event.target.checked)
                   }
                   disabled={busy}
                 />
-                Let members connect their own GitHub accounts using this
-                instance’s App. Everyone authorizes their own repository access.
-                The App becomes publicly installable; repositories and this
-                instance stay private.
+                <span>
+                  Let members connect their own GitHub accounts using this
+                  instance&apos;s App. Everyone authorizes their own repository
+                  access. The App becomes publicly installable; repositories and
+                  this instance stay private.
+                </span>
               </label>
-              <Button
-                disabled={busy || name.trim().length < 3}
-                onClick={() => void begin("register")}
-              >
-                Register on GitHub <ArrowUpRightIcon size={14} />
-              </Button>
+              <div>
+                <Button
+                  className={styles.primary}
+                  disabled={busy || name.trim().length < 3}
+                  onClick={() => void begin("register")}
+                >
+                  Register on GitHub <ArrowUpRightIcon size={14} />
+                </Button>
+              </div>
             </div>
           ) : (
-            <p>
+            <p className={styles.githubStepBox}>
               The instance owner needs to register its GitHub App before you can
               connect your account.
             </p>
           )
         ) : null}
         {current?.app ? (
-          <div className="space-y-3">
-            <div className={styles.actions}>
-              {!current.connection || current.connection.needsAuthorization ? (
-                <Button disabled={busy} onClick={() => void begin("connect")}>
-                  {current.connection ? "Authorize again" : "Connect GitHub"}{" "}
-                  <ArrowUpRightIcon size={14} />
-                </Button>
-              ) : (
-                <Button
-                  className={styles.primary}
-                  disabled={busy}
-                  onClick={() => void checkRepositories()}
-                >
-                  Check repository access
-                </Button>
-              )}
-              <a
-                className={styles.repositoryLink}
-                href={`https://github.com/apps/${current.app.slug}/installations/new`}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Choose repositories on GitHub ↗
-              </a>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              Select repositories in GitHub, then return here to check access.
-              Disconnecting here removes local access; uninstalling the App is
-              managed in GitHub.
-            </p>
-            {current.connection && (
-              <details className={styles.advanced}>
-                <summary>Connection settings</summary>
+          <div className={styles.githubStepBox}>
+            <div className={styles.githubAccountBar}>
+              <div>
+                <h3>
+                  {current.connection
+                    ? "Account & repository access"
+                    : "Connect your GitHub account"}
+                </h3>
                 <p>
-                  Reconnect if authorization has expired. Disconnect removes
-                  your saved Wrenly access; it does not delete repositories.
+                  Select repositories on GitHub, then verify which repositories
+                  Wrenly can access here.
                 </p>
-                <div className={styles.actions}>
+              </div>
+              <div className={styles.actions}>
+                {!current.connection ||
+                current.connection.needsAuthorization ? (
+                  <Button
+                    className={styles.primary}
+                    disabled={busy}
+                    onClick={() => void begin("connect")}
+                  >
+                    {current.connection
+                      ? "Authorize again"
+                      : "Connect GitHub"}{" "}
+                    <ArrowUpRightIcon size={14} />
+                  </Button>
+                ) : (
+                  <Button
+                    className={styles.primary}
+                    disabled={busy}
+                    onClick={() => void checkRepositories()}
+                  >
+                    Check repository access
+                  </Button>
+                )}
+                <a
+                  className={styles.repositoryLink}
+                  href={`https://github.com/apps/${current.app.slug}/installations/new`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Choose repositories on GitHub ↗
+                </a>
+                {current.connection ? (
                   <Button
                     variant="outline"
                     disabled={busy}
@@ -402,16 +429,24 @@ function PersonalGitHubConnection({
                   >
                     Reconnect GitHub
                   </Button>
-                  <Button
-                    variant="destructive"
-                    disabled={busy}
-                    onClick={() => void disconnect()}
-                  >
-                    Disconnect account
-                  </Button>
-                </div>
-              </details>
-            )}
+                ) : null}
+              </div>
+            </div>
+            {current.connection ? (
+              <div className={styles.githubDangerRow}>
+                <span>
+                  Disconnecting removes your saved Wrenly token without deleting
+                  any GitHub repositories.
+                </span>
+                <Button
+                  variant="destructive"
+                  disabled={busy}
+                  onClick={() => void disconnect()}
+                >
+                  Disconnect account
+                </Button>
+              </div>
+            ) : null}
           </div>
         ) : null}
         {repositories ? (
@@ -613,9 +648,6 @@ function PersonalGitHubConnection({
             {error}
           </p>
         ) : null}
-        <DocumentationLink guide="guides/github">
-          GitHub connection guide →
-        </DocumentationLink>
       </div>
     </article>
   );

@@ -2,6 +2,10 @@ import {
   parseAttachmentWireContent,
   encodeAttachmentWireContent,
   MAX_ATTACHMENT_TOOL_REQUEST_BYTES,
+  GENERATION_ERROR_CODES,
+  GENERATION_ERROR_MESSAGES,
+  NON_RETRYABLE_GENERATION_ERROR_CODES,
+  type GenerationErrorCode,
 } from "@wrenly/inference";
 import { FRAMEWORK_INSPECTION_SCHEMA } from "@wrenly/inference/framework-tooling";
 import { parseSkillGuidance } from "@wrenly/inference";
@@ -40,16 +44,18 @@ const EDIT_ERRORS = {
   edit_model_error:
     "The editing model request failed. Check the configured provider and selected model.",
 } as const;
-const EditErrorSchema = z.object({
+const EDIT_ERROR_CODES = [
+  "invalid_edit_input",
+  "invalid_edit_output",
+  "edit_model_error",
+  "invalid_edit_json",
+  "edit_response_truncated",
+  "edit_response_unfinished",
+] as const;
+type EditErrorCode = (typeof EDIT_ERROR_CODES)[number];
+const ToolErrorSchema = z.object({
   error: z.object({
-    code: z.enum([
-      "invalid_edit_input",
-      "invalid_edit_output",
-      "edit_model_error",
-      "invalid_edit_json",
-      "edit_response_truncated",
-      "edit_response_unfinished",
-    ]),
+    code: z.enum([...EDIT_ERROR_CODES, ...GENERATION_ERROR_CODES]),
   }),
 });
 const OutputSchema = z.object({
@@ -57,6 +63,18 @@ const OutputSchema = z.object({
     .array(z.object({ path: z.string().min(1), content: z.string() }))
     .min(1),
 });
+
+/** Categorized MCP tool failure carrying retryability for the build repair loop. */
+export class McpGenerationToolError extends Error {
+  constructor(
+    public readonly code: string,
+    message: string,
+    public readonly retryable: boolean,
+  ) {
+    super(message);
+    this.name = "McpGenerationToolError";
+  }
+}
 
 export class McpCleanupError extends Error {
   constructor() {
@@ -270,11 +288,29 @@ export async function generateWithMcp(
       })
       .parse(result);
     if (response.isError) {
-      const structured = EditErrorSchema.safeParse(response.structuredContent);
-      throw new Error(
-        editing && structured.success
-          ? EDIT_ERRORS[structured.data.error.code]
-          : "MCP generation tool reported an error.",
+      const structured = ToolErrorSchema.safeParse(response.structuredContent);
+      if (structured.success) {
+        const { code } = structured.data.error;
+        if (editing && code in EDIT_ERRORS) {
+          throw new McpGenerationToolError(
+            code,
+            EDIT_ERRORS[code as EditErrorCode],
+            true,
+          );
+        }
+        if (code in GENERATION_ERROR_MESSAGES) {
+          const generationCode = code as GenerationErrorCode;
+          throw new McpGenerationToolError(
+            generationCode,
+            GENERATION_ERROR_MESSAGES[generationCode],
+            !NON_RETRYABLE_GENERATION_ERROR_CODES.has(generationCode),
+          );
+        }
+      }
+      throw new McpGenerationToolError(
+        "unknown_mcp_error",
+        "MCP generation tool reported an error.",
+        true,
       );
     }
     const text = response.content.find((entry) => entry.type === "text");
