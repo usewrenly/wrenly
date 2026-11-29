@@ -14,6 +14,13 @@ import path from "path";
 import { resolveExecutionProvider } from "../models/selection/saved-providers";
 import { resolve } from "node:path";
 import { buildModelEnvironment } from "../models/environment/model-environment";
+import {
+  DEFAULT_USER_TIMEOUT_SECONDS,
+  readUserModelSettings,
+  resolveEffectiveModelSettings,
+} from "../models/settings/model-settings-store";
+import { eq } from "drizzle-orm";
+import { buildJobs } from "../../../../../packages/db/src/schema";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -59,7 +66,7 @@ const REPO_ROOT = path.resolve(
 // Avoids PATH lookup failures in the spawned child process.
 const BUN_EXECUTABLE = process.execPath;
 // Shared default for execution and safe failure diagnostics; startup validates overrides.
-const DEFAULT_MODEL_TIMEOUT_SECONDS = 180;
+const DEFAULT_MODEL_TIMEOUT_SECONDS = DEFAULT_USER_TIMEOUT_SECONDS;
 
 const AGENT_REGISTRY: Record<string, AgentConfig> = {
   nextjs: {
@@ -109,9 +116,35 @@ export async function callAgent(
   const config = AGENT_REGISTRY[stack];
   if (!config)
     throw new Error(`No MCP server registered for stack "${stack}".`);
+  const envTimeoutSeconds = Number(
+    process.env.WRENLY_MODEL_TIMEOUT_SECONDS ?? DEFAULT_MODEL_TIMEOUT_SECONDS,
+  );
+  let effectiveTimeoutSeconds = Number.isFinite(envTimeoutSeconds)
+    ? envTimeoutSeconds
+    : DEFAULT_MODEL_TIMEOUT_SECONDS;
   try {
     const { db } = await import("@wrenly/db");
+    const dataDirectory = resolve(process.env.WRENLY_DATA_DIR ?? ".local/wrenly");
     await validateAttachmentExecution(db, input.provider ?? "", input.model ?? "", input.attachments_v1);
+    let actorId: string | undefined;
+    if (input.buildId) {
+      try {
+        const [job] = await db
+          .select({ userId: buildJobs.userId })
+          .from(buildJobs)
+          .where(eq(buildJobs.buildId, input.buildId))
+          .limit(1);
+        actorId = job?.userId;
+      } catch {
+        /* Isolated test mocks may omit buildJobs lookups. */
+      }
+    }
+    const overrides = resolveEffectiveModelSettings(
+      await readUserModelSettings(dataDirectory, actorId),
+    );
+    if (overrides.timeoutSeconds !== undefined) {
+      effectiveTimeoutSeconds = overrides.timeoutSeconds;
+    }
     return await generateWithMcp(
       {
         ...config,
@@ -120,17 +153,15 @@ export async function callAgent(
           await resolveExecutionProvider(
             db,
             input.provider ?? "",
-            resolve(process.env.WRENLY_DATA_DIR ?? ".local/wrenly"),
+            dataDirectory,
           ),
           process.env,
+          overrides,
         ),
       },
       input,
       signal,
-      Number(
-        process.env.WRENLY_MODEL_TIMEOUT_SECONDS ??
-          DEFAULT_MODEL_TIMEOUT_SECONDS,
-      ) * 1000,
+      effectiveTimeoutSeconds * 1000,
     );
   } catch (error) {
     logger.error("MCP generation attempt failed", {
@@ -144,10 +175,7 @@ export async function callAgent(
             error.message === "MCP generation deadline exceeded."
           ? "generation_timeout"
           : "generation_error",
-      timeoutSeconds: Number(
-        process.env.WRENLY_MODEL_TIMEOUT_SECONDS ??
-          DEFAULT_MODEL_TIMEOUT_SECONDS,
-      ),
+      timeoutSeconds: effectiveTimeoutSeconds,
       protocolCode:
         typeof error === "object" &&
         error !== null &&

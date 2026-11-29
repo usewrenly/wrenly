@@ -389,6 +389,21 @@ export function Workspace({
       : selected
         ? hydrateBuildState(selected)
         : INITIAL_BUILD_STATE;
+  const contextUsage = useMemo(() => {
+    const conversationChars = conversation.messages.reduce(
+      (sum, msg) => sum + msg.content.length,
+      0,
+    );
+    const revisionChars = (artifactState.files ?? []).reduce(
+      (sum, file) => sum + file.content.length,
+      0,
+    );
+    return {
+      conversationChars,
+      revisionChars,
+      messageCount: conversation.messages.length,
+    };
+  }, [conversation.messages, artifactState.files]);
   const liveUrl = selectedBuildId
     ? (publishedUrls[selectedBuildId] ?? selected?.deployedUrl ?? null)
     : null;
@@ -654,6 +669,7 @@ export function Workspace({
           readOnly={!canContribute}
           fixedModel={fixedModel}
           framework={project?.stack}
+          contextUsage={contextUsage}
           mode={mode}
           onModeChange={setMode}
           draft={draft ?? legacyDraft}
