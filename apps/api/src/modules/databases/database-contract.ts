@@ -26,6 +26,7 @@ export class AppDatabaseError extends Error {
   constructor(
     public readonly status: 400 | 403 | 404 | 409 | 429 | 503,
     message: string,
+    public readonly code?: "DATABASE_QUEUE_FULL" | "DATABASE_RESOURCE_LIMIT" | "DATABASE_BACKUP_LIMIT",
   ) {
     super(message);
     this.name = "AppDatabaseError";

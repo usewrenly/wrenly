@@ -16,3 +16,8 @@ transaction. This closes the race between Stop and the next queued operation. Ba
 coordination waits for the fixed queue-lock order; temporary admission unavailability
 keeps the same saved request identity for the next poll. Failed or interrupted execution
 receipts still require review and are never treated as transient admission failures.
+
+Capacity handling: retry a busy operation queue or transaction lock with the same
+saved request identity. A retained-resource or backup limit is permanent until an owner
+changes capacity; save a blocked card with its safe admission explanation. Never turn
+that response into an endless setup spinner or silently remove data to make room.
