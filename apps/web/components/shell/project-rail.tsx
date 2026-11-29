@@ -6,17 +6,21 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ProjectListError, useProjects } from "@/hooks/use-projects";
 import { useProjectPin } from "@/hooks/use-project-pin";
+import { useProjectRename } from "@/hooks/use-project-rename";
 import { relativeTime } from "@/lib/format";
 import { WrenlyMark } from "@/components/wrenly-mark";
 import {
   ArrowUpRightIcon,
+  CheckIcon,
   HouseIcon,
   CircleDotIcon,
   LayersIcon,
+  PencilIcon,
   PinIcon,
   PlusIcon,
   SearchIcon,
   SettingsIcon,
+  XIcon,
 } from "lucide-react";
 const SIDEBAR_PROJECT_LIMIT = 6;
 type Filter = "all" | "active" | "failed";
@@ -55,6 +59,9 @@ export function ProjectRail({
     refetch,
   } = useProjects();
   const pin = useProjectPin();
+  const rename = useProjectRename();
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [titleDraft, setTitleDraft] = useState("");
   const matching = projects
     .filter((project) =>
       project.name.toLowerCase().includes(search.trim().toLowerCase()),
@@ -147,10 +154,15 @@ export function ProjectRail({
         ))}
       </div>
       <div className="app-project-list">
-        {pin.error && (
-          <p role="alert" className="app-rail-notice">
-            {pin.error}
-          </p>
+        {(pin.error || rename.error) && (
+          <div role="alert" className="app-rail-notice">
+            <p>{pin.error ?? rename.error}</p>
+            {rename.error && (
+              <button type="button" onClick={rename.clearError}>
+                Dismiss
+              </button>
+            )}
+          </div>
         )}
         {isPending && (
           <p role="status" className="app-rail-notice">
@@ -199,58 +211,130 @@ export function ProjectRail({
                 }
                 data-active={pathname === `/p/${project.id}`}
               >
-                <Link
-                  href={`/p/${project.id}`}
-                  onClick={onNavigate}
-                  aria-current={
-                    pathname === `/p/${project.id}` ? "page" : undefined
-                  }
-                  title={project.name}
-                >
-                  <span
-                    className="app-project-dot"
-                    data-status={status}
-                    aria-hidden="true"
-                  />
-                  <span className="app-project-label">
-                    <span>{project.name}</span>
-                    <span>
-                      {project.pinnedAt ? "Pinned · " : ""}
-                      {project.accessMode && project.accessMode !== "private"
-                        ? "Shared · "
-                        : ""}
-                      {label} · {relativeTime(project.updatedAt)}
-                    </span>
-                  </span>
-                </Link>
-                <button
-                  type="button"
-                  className="app-project-pin"
-                  data-pinned={Boolean(project.pinnedAt)}
-                  aria-pressed={Boolean(project.pinnedAt)}
-                  aria-label={
-                    project.pinnedAt
-                      ? `Unpin ${project.name}`
-                      : `Pin ${project.name}`
-                  }
-                  title={project.pinnedAt ? "Unpin project" : "Pin project"}
-                  disabled={pin.pendingId === project.id}
-                  onClick={() =>
-                    void pin.togglePin(project.id, !project.pinnedAt)
-                  }
-                >
-                  <PinIcon size={13} aria-hidden="true" />
-                </button>
-                {project.latestBuild?.deployedUrl && (
-                  <a
-                    href={project.latestBuild.deployedUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="app-project-live"
-                    aria-label={`Open deployed app for ${project.name}`}
+                {renamingId === project.id ? (
+                  <form
+                    className="app-project-rename-form"
+                    onClick={(event) => event.stopPropagation()}
+                    onSubmit={async (event) => {
+                      event.preventDefault();
+                      const saved = await rename.renameProject(
+                        project.id,
+                        titleDraft,
+                      );
+                      if (saved) setRenamingId(null);
+                    }}
                   >
-                    <ArrowUpRightIcon />
-                  </a>
+                    <input
+                      type="text"
+                      value={titleDraft}
+                      maxLength={100}
+                      autoFocus
+                      aria-label="Project title"
+                      disabled={rename.pendingId === project.id}
+                      onChange={(event) => setTitleDraft(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Escape") {
+                          event.preventDefault();
+                          rename.clearError();
+                          setRenamingId(null);
+                        }
+                      }}
+                    />
+                    <button
+                      type="submit"
+                      aria-label={`Save title for ${project.name}`}
+                      title="Save"
+                      disabled={rename.pendingId === project.id}
+                    >
+                      <CheckIcon size={13} aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Cancel rename"
+                      title="Cancel"
+                      disabled={rename.pendingId === project.id}
+                      onClick={() => {
+                        rename.clearError();
+                        setRenamingId(null);
+                      }}
+                    >
+                      <XIcon size={13} aria-hidden="true" />
+                    </button>
+                  </form>
+                ) : (
+                  <>
+                    <Link
+                      href={`/p/${project.id}`}
+                      onClick={onNavigate}
+                      aria-current={
+                        pathname === `/p/${project.id}` ? "page" : undefined
+                      }
+                      title={project.name}
+                    >
+                      <span
+                        className="app-project-dot"
+                        data-status={status}
+                        aria-hidden="true"
+                      />
+                      <span className="app-project-label">
+                        <span>{project.name}</span>
+                        <span>
+                          {project.pinnedAt ? "Pinned · " : ""}
+                          {project.accessMode && project.accessMode !== "private"
+                            ? "Shared · "
+                            : ""}
+                          {label} · {relativeTime(project.updatedAt)}
+                        </span>
+                      </span>
+                    </Link>
+                    {project.owned !== false && (
+                      <button
+                        type="button"
+                        className="app-project-rename"
+                        aria-label={`Rename ${project.name}`}
+                        title="Rename project"
+                        disabled={rename.pendingId === project.id}
+                        onClick={(event) => {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          rename.clearError();
+                          setTitleDraft(project.name);
+                          setRenamingId(project.id);
+                        }}
+                      >
+                        <PencilIcon size={13} aria-hidden="true" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="app-project-pin"
+                      data-pinned={Boolean(project.pinnedAt)}
+                      aria-pressed={Boolean(project.pinnedAt)}
+                      aria-label={
+                        project.pinnedAt
+                          ? `Unpin ${project.name}`
+                          : `Pin ${project.name}`
+                      }
+                      title={project.pinnedAt ? "Unpin project" : "Pin project"}
+                      disabled={pin.pendingId === project.id}
+                      onClick={() =>
+                        void pin.togglePin(project.id, !project.pinnedAt)
+                      }
+                    >
+                      <PinIcon size={13} aria-hidden="true" />
+                    </button>
+                    {project.latestBuild?.deployedUrl && (
+                      <a
+                        href={project.latestBuild.deployedUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="app-project-live"
+                        aria-label={`Open deployed app for ${project.name}`}
+                      >
+                        <ArrowUpRightIcon />
+                      </a>
+                    )}
+                  </>
                 )}
               </div>
             );
