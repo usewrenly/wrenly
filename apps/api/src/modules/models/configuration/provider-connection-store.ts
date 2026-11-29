@@ -25,6 +25,7 @@ import {
   decryptProviderToken,
   ProviderKeyError,
 } from "../credentials/provider-secrets";
+import { localCliEndpoint, parseLocalCliTool } from "@wrenly/inference";
 import { ProviderDestinationError } from "../transport/provider-destination";
 import { logger } from "../../../lib/logger";
 const MAX_CONNECTIONS = 20;
@@ -32,13 +33,19 @@ const QUEUE_LOCK_ID = 1;
 const MAX_ERROR_CAUSE_DEPTH = 6;
 const ACTIVE_BUILD_JOB_STATUSES = ["queued", "running"] as const;
 const ACTIVE_TURN_STATUSES = ["queued", "running", "waiting_build"] as const;
+const Endpoint = z.union([
+  z.url().max(2048),
+  z.string().refine((value) => parseLocalCliTool(value) !== null, {
+    message: "Unsupported local CLI endpoint.",
+  }),
+]);
 const Create = z
   .object({
     requestId: z.string().uuid().optional(),
     label: z.string().trim().min(1).max(100),
-    protocol: z.enum(["ollama", "openai-compatible"]),
+    protocol: z.enum(["ollama", "openai-compatible", "local-cli"]),
     kind: z.enum(["local", "cloud"]),
-    endpoint: z.url().max(2048),
+    endpoint: Endpoint,
     token: z.string().trim().max(8192).optional(),
     catalogProviderId: z.string().min(1).max(512).optional(),
     envSourceId: z.string().min(1).max(100).optional(),
@@ -138,6 +145,15 @@ function endpointIdentity(input: {
   kind: string;
   endpoint: string;
 }): string {
+  if (input.protocol === "local-cli") {
+    const tool = parseLocalCliTool(input.endpoint);
+    if (input.kind !== "local" || !tool)
+      throw new ProviderConnectionError(
+        400,
+        "Choose a supported local CLI provider.",
+      );
+    return localCliEndpoint(tool);
+  }
   const url = new URL(input.endpoint);
   if (
     url.username ||
@@ -242,6 +258,11 @@ export function createProviderConnection(
       );
     const input = parsed.data,
       endpoint = endpointIdentity(input);
+    if (input.protocol === "local-cli" && input.token?.trim())
+      throw new ProviderConnectionError(
+        400,
+        "Local CLI connections use the host CLI login instead of an API token.",
+      );
     if (input.kind === "cloud" && !input.token?.trim())
       throw new ProviderConnectionError(
         400,
@@ -431,6 +452,11 @@ export function updateProviderConnection(
           409,
           "Provider connection not found.",
         );
+      if (current.protocol === "local-cli")
+        throw new ProviderConnectionError(
+          400,
+          "Local CLI connections keep their fixed CLI target.",
+        );
       const normalized = endpointIdentity({
         protocol: current.protocol,
         kind: current.kind,
@@ -459,6 +485,14 @@ export function updateProviderConnection(
         throw new ProviderConnectionError(
           409,
           "Provider connection not found.",
+        );
+      if (
+        row.protocol === "local-cli" &&
+        (input.endpoint !== undefined || input.token !== undefined)
+      )
+        throw new ProviderConnectionError(
+          400,
+          "Local CLI connections keep their fixed CLI target without API tokens.",
         );
       const nextEndpoint =
         input.endpoint !== undefined
