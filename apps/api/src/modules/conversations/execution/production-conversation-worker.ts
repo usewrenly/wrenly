@@ -7,7 +7,7 @@ import { conversationDatabaseWorkflows } from "@wrenly/db";
  * Resolves the frozen provider, uses shared safe inference transport and separates answers from build actions.
  * Independently follows already-admitted build results; startup/shutdown are explicit.
  */
-import { createInferenceFetch } from "@wrenly/inference";
+import { createCliInferenceFetch, createInferenceFetch } from "@wrenly/inference";
 import { resolve } from "node:path";
 import {
   resolveInferenceSelection,
@@ -171,11 +171,16 @@ export async function startProductionConversationWorker(
             },
             provider,
             turnSignal,
-            createInferenceFetch({
-              baseUrl: provider.baseUrl,
-              kind: provider.networkScope ?? provider.kind,
-              timeoutMs: effectiveTimeoutMs,
-            }),
+            provider.protocol === "local-cli" && provider.cliTool
+              ? createCliInferenceFetch({
+                  tool: provider.cliTool,
+                  timeoutMs: effectiveTimeoutMs,
+                })
+              : createInferenceFetch({
+                  baseUrl: provider.baseUrl,
+                  kind: provider.networkScope ?? provider.kind,
+                  timeoutMs: effectiveTimeoutMs,
+                }),
           );
         },
         complete: async (claim, decision) => {

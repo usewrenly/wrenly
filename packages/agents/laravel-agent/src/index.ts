@@ -13,13 +13,13 @@ import OpenAI from 'openai'
 import { LARAVEL_SKELETON } from './skeleton'
 import {
   classifyGenerationFailure,
-  createInferenceFetch,
   createCliInferenceFetch,
-  isLocalCliTool,
+  createInferenceFetch,
   EditContractError,
   GENERATION_ERROR_MESSAGES,
   GenerationContractError,
   InferenceTransportError,
+  isLocalCliTool,
   parseEditCompletion,
   parseEditInput,
   type EditOutput,
@@ -71,6 +71,8 @@ const client = new OpenAI({
 
 const MODEL = process.env.WRENLY_MODEL_NAME ?? 'qwen2.5-coder:14b'
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+// Reasoning models and providers such as Groq default to 2,048 completion tokens
+// when omitted, exhausting the budget in reasoning before emitting app source.
 const DEFAULT_GENERATION_MAX_COMPLETION_TOKENS = 16384
 
 function resolveMaxOutputTokens(): number {
@@ -308,7 +310,8 @@ export async function generateApp(value: unknown): Promise<AgentOutput> {
   try {
     const response = await client.chat.completions.create(
       buildCompletionParams({
-        model: MODEL, temperature: 0.1,
+        model: MODEL,
+        temperature: 0.1,
         messages: [{ role: 'system', content: SYSTEM_PROMPT + '\n' + SKILL_AUTHORITY + '\nAvailable default skeleton (override explicitly only when needed):\n' + JSON.stringify(LARAVEL_SKELETON) }, ...(skillGuidanceMessage(input.skills_v1) ? [{ role: 'user' as const, content: skillGuidanceMessage(input.skills_v1) }] : []), { role: 'user', content: attachmentPromptContent(buildUserMessage(input), input.attachments_v1) }],
       }),
     )
@@ -357,7 +360,8 @@ export async function editApp(value: unknown): Promise<EditOutput> {
   try {
     const response = await client.chat.completions.create(
       buildCompletionParams({
-        model: MODEL, temperature: 0.1,
+        model: MODEL,
+        temperature: 0.1,
         response_format: { type: 'json_object' },
         messages: [{ role: 'system', content: EDIT_SYSTEM_PROMPT + '\n' + SKILL_AUTHORITY }, { role: 'user', content: attachmentPromptContent(JSON.stringify({ ...input, attachments_v1: undefined }), input.attachments_v1) }],
       }),
