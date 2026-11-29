@@ -38,7 +38,7 @@ export type AgentOutput = {
 const inferenceBaseUrl = process.env.WRENLY_MODEL_BASE_URL ?? 'http://localhost:11434/v1'
 const inferenceScope = process.env.WRENLY_MODEL_NETWORK_SCOPE
 if (inferenceScope !== undefined && inferenceScope !== 'local' && inferenceScope !== 'cloud') throw new Error('WRENLY_MODEL_NETWORK_SCOPE must be local or cloud.')
-const inferenceTimeoutMs = Number(process.env.WRENLY_MODEL_TIMEOUT_SECONDS ?? '180') * 1000
+const inferenceTimeoutMs = Number(process.env.WRENLY_MODEL_TIMEOUT_SECONDS ?? '300') * 1000
 const inferenceProtocol = process.env.WRENLY_MODEL_PROTOCOL
 const cliTool = process.env.WRENLY_MODEL_CLI_TOOL
 if (inferenceProtocol === 'local-cli' && !isLocalCliTool(cliTool)) {
@@ -60,6 +60,34 @@ const client = new OpenAI({
 // good at multi-file Next.js code generation, runs well on consumer hardware.
 const MODEL = process.env.WRENLY_MODEL_NAME ?? 'qwen2.5-coder:14b'
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+const DEFAULT_GENERATION_MAX_COMPLETION_TOKENS = 16384
+
+function resolveMaxOutputTokens(): number {
+  const raw = Number(process.env.WRENLY_MODEL_MAX_OUTPUT_TOKENS)
+  if (Number.isInteger(raw) && raw >= 1024 && raw <= 65536) return raw
+  return DEFAULT_GENERATION_MAX_COMPLETION_TOKENS
+}
+
+function buildCompletionParams(
+  base: OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming,
+): OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming {
+  const params: OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming = {
+    ...base,
+    max_completion_tokens: resolveMaxOutputTokens(),
+  }
+  const effort = process.env.WRENLY_MODEL_REASONING_EFFORT?.trim()
+  if (
+    effort === 'low' ||
+    effort === 'medium' ||
+    effort === 'high' ||
+    effort === 'xhigh'
+  ) {
+    params.reasoning_effort = effort
+  }
+  const tier = process.env.WRENLY_MODEL_SERVICE_TIER?.trim()
+  if (tier === 'fast') params.service_tier = tier
+  return params
+}
 
 // ─── System prompt ────────────────────────────────────────────────────────────
 // Every instruction exists for a specific reason.
@@ -200,14 +228,16 @@ export async function generateApp(value: unknown): Promise<AgentOutput> {
   const input = parseEditInput({ ...(typeof value === 'object' && value !== null ? value : {}), version: 1, files: [{ path: 'input', content: '' }] })
   try {
     const guidance = skillGuidanceMessage(input.skills_v1)
-    const response = await client.chat.completions.create({
-      model: MODEL, temperature: 0.1,
-      messages: [
-        { role: 'system', content: SYSTEM_PROMPT + '\n' + SKILL_AUTHORITY },
-        ...(guidance ? [{ role: 'user' as const, content: guidance }] : []),
-        { role: 'user', content: attachmentPromptContent(buildUserMessage(input), input.attachments_v1) },
-      ],
-    })
+    const response = await client.chat.completions.create(
+      buildCompletionParams({
+        model: MODEL, temperature: 0.1,
+        messages: [
+          { role: 'system', content: SYSTEM_PROMPT + '\n' + SKILL_AUTHORITY },
+          ...(guidance ? [{ role: 'user' as const, content: guidance }] : []),
+          { role: 'user', content: attachmentPromptContent(buildUserMessage(input), input.attachments_v1) },
+        ],
+      }),
+    )
     const choice = response.choices[0]
     if (choice?.finish_reason !== 'stop' || choice.message.refusal || !choice.message.content)
       throw new Error('Generation did not return a complete response.')
@@ -223,10 +253,13 @@ export async function generateApp(value: unknown): Promise<AgentOutput> {
 export async function editApp(value: unknown): Promise<EditOutput> {
   const input = parseEditInput(value)
   try {
-    const response = await client.chat.completions.create({
-      model: MODEL, temperature: 0.1, response_format: { type: 'json_object' },
-      messages: [{ role: 'system', content: EDIT_SYSTEM_PROMPT + '\n' + SKILL_AUTHORITY }, { role: 'user', content: attachmentPromptContent(JSON.stringify({ ...input, attachments_v1: undefined }), input.attachments_v1) }],
-    }, { maxRetries: 0 })
+    const response = await client.chat.completions.create(
+      buildCompletionParams({
+        model: MODEL, temperature: 0.1, response_format: { type: 'json_object' },
+        messages: [{ role: 'system', content: EDIT_SYSTEM_PROMPT + '\n' + SKILL_AUTHORITY }, { role: 'user', content: attachmentPromptContent(JSON.stringify({ ...input, attachments_v1: undefined }), input.attachments_v1) }],
+      }),
+      { maxRetries: 0 },
+    )
     return parseEditCompletion(response.choices[0])
   } catch (error) {
     if (error instanceof EditContractError) throw error

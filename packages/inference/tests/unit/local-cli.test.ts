@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   createCliInferenceFetch,
+  discoverLocalCliModelDetails,
   discoverLocalCliModels,
   InferenceTransportError,
   LOCAL_CLI_DEFAULT_MODELS,
@@ -66,7 +67,16 @@ describe("local CLI inference adapter", () => {
           { slug: "gpt-reserve", visibility: "hide", priority: 1 },
           { slug: "gpt-6.1-terra", visibility: "list", priority: 3 },
           { slug: "invalid model with spaces", visibility: "list", priority: 0 },
-          { slug: "gpt-6.2-astra", visibility: "list", priority: 2 },
+          {
+            slug: "gpt-6.2-astra",
+            visibility: "list",
+            priority: 2,
+            context_window: 500000,
+            effective_context_window_percent: 95,
+            default_reasoning_level: "low",
+            supported_reasoning_levels: [{ effort: "low" }, { effort: "medium" }, { effort: "high" }],
+            additional_speed_tiers: ["fast"],
+          },
         ],
       }),
     );
@@ -82,6 +92,20 @@ describe("local CLI inference adapter", () => {
       "gpt-6.1-terra",
       "gpt-6-luna",
     ]);
+    const details = await discoverLocalCliModelDetails("codex", { CODEX_HOME: codexHome });
+    expect(details[0]).toMatchObject({
+      id: "default",
+      contextWindow: 475000,
+      defaultReasoningEffort: "low",
+      reasoningEfforts: ["low", "medium", "high"],
+      supportsFastTier: true,
+    });
+    expect(details[2]).toMatchObject({
+      id: "gpt-6.2-astra",
+      contextWindow: 475000,
+      supportsReasoning: true,
+      supportsFastTier: true,
+    });
 
     const claudeDir = await mkdtemp(join(tmpdir(), "wrenly-claude-cfg-"));
     tempDirs.push(claudeDir);
@@ -171,10 +195,60 @@ EOF
     const piped = await Bun.file(outCheck).text();
     expect(piped).toContain("[SYSTEM]\nYou are helpful.");
     expect(piped).toContain("[USER]\nSay ok");
+    expect(piped).toContain("EXECUTION NOTE: Respond directly");
     expect(piped).toContain("Return ONLY one valid JSON object");
 
     const spawnedCwd = await Bun.file(cwdCheck).text();
     expect(existsSync(spawnedCwd)).toBe(false);
+  });
+
+  test("resolves Codex JSONL turns quickly even if codex hangs after turn.completed and forwards reasoning/tier flags", async () => {
+    const captureDir = await mkdtemp(join(tmpdir(), "wrenly-codex-json-"));
+    tempDirs.push(captureDir);
+    const argsCheck = join(captureDir, "args.txt");
+    const mock = await createMockCli(`
+printf '%s\n' "$@" > ${JSON.stringify(argsCheck)}
+cat - >/dev/null
+printf '%s\n' '{"type":"thread.started","thread_id":"t1"}'
+printf '%s\n' '{"type":"item.completed","item":{"id":"i1","type":"agent_message","text":"{\\"ok\\":true}"}}'
+printf '%s\n' '{"type":"turn.completed","usage":{"input_tokens":120,"output_tokens":18}}'
+sleep 10
+`);
+    const cliFetch = createCliInferenceFetch({
+      tool: "codex",
+      timeoutMs: 10_000,
+      binaryOverride: mock,
+      env: {
+        PATH: process.env.PATH,
+        WRENLY_MODEL_REASONING_EFFORT: "low",
+        WRENLY_MODEL_SERVICE_TIER: "fast",
+      },
+    });
+    const started = Date.now();
+    const res = await cliFetch("http://cli.local/v1/chat/completions", {
+      method: "POST",
+      body: JSON.stringify({
+        model: "gpt-6.2-sol",
+        response_format: { type: "json_object" },
+        messages: [{ role: "user", content: "Return ok" }],
+      }),
+    });
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(res.status).toBe(200);
+    const json = (await res.json()) as {
+      usage?: { prompt_tokens: number; completion_tokens: number; total_tokens: number };
+      choices: Array<{ message: { content: string } }>;
+    };
+    expect(json.choices[0]?.message.content).toBe('{"ok":true}');
+    expect(json.usage).toEqual({
+      prompt_tokens: 120,
+      completion_tokens: 18,
+      total_tokens: 138,
+    });
+    const argsText = await Bun.file(argsCheck).text();
+    expect(argsText).toContain("--json");
+    expect(argsText).toContain('model_reasoning_effort="low"');
+    expect(argsText).toContain('service_tier="fast"');
   });
 
   test("maps non-zero CLI exits safely without leaking stderr and rejects image inputs", async () => {

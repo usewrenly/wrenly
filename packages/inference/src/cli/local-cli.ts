@@ -30,6 +30,28 @@ export const LOCAL_CLI_DEFAULT_MODELS: Record<LocalCliTool, readonly string[]> =
   gemini: ["default"],
 };
 
+export const LOCAL_CLI_REASONING_EFFORTS = [
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+] as const;
+export type LocalCliReasoningEffort =
+  (typeof LOCAL_CLI_REASONING_EFFORTS)[number];
+
+export const LOCAL_CLI_SERVICE_TIERS = ["fast"] as const;
+export type LocalCliServiceTier = (typeof LOCAL_CLI_SERVICE_TIERS)[number];
+
+export interface LocalCliModelInfo {
+  id: string;
+  contextWindow?: number;
+  maxOutputTokens?: number;
+  supportsReasoning?: boolean;
+  reasoningEfforts?: string[];
+  defaultReasoningEffort?: string;
+  supportsFastTier?: boolean;
+}
+
 const MAX_CONFIG_FILE_BYTES = 64 * 1024;
 const MAX_MODEL_CACHE_BYTES = 2 * 1024 * 1024;
 const MAX_DISCOVERED_MODELS = 50;
@@ -39,6 +61,22 @@ function isSafeModelId(value: unknown): value is string {
   return (
     typeof value === "string" && SAFE_MODEL_ID_PATTERN.test(value.trim())
   );
+}
+
+function normalizeReasoningEffort(value: unknown): LocalCliReasoningEffort | undefined {
+  if (typeof value !== "string") return undefined;
+  const normalized = value.trim().toLowerCase();
+  return (LOCAL_CLI_REASONING_EFFORTS as readonly string[]).includes(normalized)
+    ? (normalized as LocalCliReasoningEffort)
+    : undefined;
+}
+
+function normalizeServiceTier(value: unknown): LocalCliServiceTier | undefined {
+  if (typeof value !== "string") return undefined;
+  const normalized = value.trim().toLowerCase();
+  return (LOCAL_CLI_SERVICE_TIERS as readonly string[]).includes(normalized)
+    ? (normalized as LocalCliServiceTier)
+    : undefined;
 }
 
 async function readBoundedUtf8(
@@ -54,12 +92,17 @@ async function readBoundedUtf8(
   }
 }
 
-function appendUniqueModel(target: string[], seen: Set<string>, id: unknown): void {
-  if (target.length >= MAX_DISCOVERED_MODELS || !isSafeModelId(id)) return;
-  const trimmed = id.trim();
+function appendUniqueModelInfo(
+  target: LocalCliModelInfo[],
+  seen: Set<string>,
+  info: LocalCliModelInfo | null,
+): void {
+  if (!info || target.length >= MAX_DISCOVERED_MODELS || !isSafeModelId(info.id))
+    return;
+  const trimmed = info.id.trim();
   if (seen.has(trimmed)) return;
   seen.add(trimmed);
-  target.push(trimmed);
+  target.push({ ...info, id: trimmed });
 }
 
 function extractTopLevelTomlModel(toml: string): string | null {
@@ -77,13 +120,13 @@ function extractTopLevelTomlModel(toml: string): string | null {
 }
 
 interface CodexCachedModelEntry {
-  slug: string;
+  info: LocalCliModelInfo;
   visibility?: string;
   priority: number;
   index: number;
 }
 
-function extractCodexCachedModels(rawJson: string): string[] {
+function extractCodexCachedModelDetails(rawJson: string): LocalCliModelInfo[] {
   let parsed: unknown;
   try {
     parsed = JSON.parse(rawJson);
@@ -102,10 +145,73 @@ function extractCodexCachedModels(rawJson: string): string[] {
       slug?: unknown;
       visibility?: unknown;
       priority?: unknown;
+      context_window?: unknown;
+      effective_context_window_percent?: unknown;
+      default_reasoning_level?: unknown;
+      supported_reasoning_levels?: unknown;
+      additional_speed_tiers?: unknown;
+      service_tiers?: unknown;
     };
     if (!isSafeModelId(entry.slug)) continue;
+
+    let contextWindow: number | undefined;
+    if (
+      typeof entry.context_window === "number" &&
+      Number.isFinite(entry.context_window) &&
+      entry.context_window > 0
+    ) {
+      const pct =
+        typeof entry.effective_context_window_percent === "number" &&
+        Number.isFinite(entry.effective_context_window_percent) &&
+        entry.effective_context_window_percent > 0 &&
+        entry.effective_context_window_percent <= 100
+          ? entry.effective_context_window_percent
+          : 100;
+      contextWindow = Math.floor((entry.context_window * pct) / 100);
+    }
+
+    const reasoningEfforts: string[] = [];
+    if (Array.isArray(entry.supported_reasoning_levels)) {
+      for (const level of entry.supported_reasoning_levels) {
+        if (
+          level &&
+          typeof level === "object" &&
+          typeof (level as { effort?: unknown }).effort === "string"
+        ) {
+          const effort = (level as { effort: string }).effort.trim().toLowerCase();
+          if (effort && !reasoningEfforts.includes(effort)) {
+            reasoningEfforts.push(effort);
+          }
+        }
+      }
+    }
+
+    const supportsFastTier =
+      (Array.isArray(entry.additional_speed_tiers) &&
+        entry.additional_speed_tiers.includes("fast")) ||
+      (Array.isArray(entry.service_tiers) &&
+        entry.service_tiers.some(
+          (tier) =>
+            tier &&
+            typeof tier === "object" &&
+            (tier as { id?: unknown }).id === "priority",
+        ));
+
+    const defaultReasoningEffort =
+      typeof entry.default_reasoning_level === "string"
+        ? entry.default_reasoning_level.trim().toLowerCase()
+        : undefined;
+
     entries.push({
-      slug: entry.slug.trim(),
+      info: {
+        id: entry.slug.trim(),
+        ...(contextWindow ? { contextWindow } : {}),
+        ...(reasoningEfforts.length
+          ? { supportsReasoning: true, reasoningEfforts }
+          : {}),
+        ...(defaultReasoningEffort ? { defaultReasoningEffort } : {}),
+        ...(supportsFastTier ? { supportsFastTier: true } : {}),
+      },
       visibility:
         typeof entry.visibility === "string" ? entry.visibility : undefined,
       priority:
@@ -122,44 +228,59 @@ function extractCodexCachedModels(rawJson: string): string[] {
       ? listed
       : entries.filter((entry) => entry.visibility !== "hide");
   visible.sort((a, b) => a.priority - b.priority || a.index - b.index);
-  return visible.map((entry) => entry.slug);
+  return visible.map((entry) => entry.info);
 }
 
 /**
- * Discovers live model choices from local CLI configuration and caches instead of
- * relying on hardcoded slugs that become obsolete across CLI versions and accounts.
+ * Discovers live model choices and capability metadata from local CLI config/caches.
  */
-export async function discoverLocalCliModels(
+export async function discoverLocalCliModelDetails(
   tool: LocalCliTool,
   env: Readonly<Record<string, string | undefined>> = process.env,
-): Promise<string[]> {
-  const models: string[] = [];
+): Promise<LocalCliModelInfo[]> {
+  const details: LocalCliModelInfo[] = [];
   const seen = new Set<string>();
-  appendUniqueModel(models, seen, "default");
 
   if (tool === "codex") {
     const codexHome =
       env.CODEX_HOME || (env.HOME ? join(env.HOME, ".codex") : null);
+    let configuredModel: string | null = null;
+    let cached: LocalCliModelInfo[] = [];
     if (codexHome) {
       const configToml = await readBoundedUtf8(
         join(codexHome, "config.toml"),
         MAX_CONFIG_FILE_BYTES,
       );
       if (configToml) {
-        appendUniqueModel(models, seen, extractTopLevelTomlModel(configToml));
+        configuredModel = extractTopLevelTomlModel(configToml);
       }
       const cacheJson = await readBoundedUtf8(
         join(codexHome, "models_cache.json"),
         MAX_MODEL_CACHE_BYTES,
       );
       if (cacheJson) {
-        for (const slug of extractCodexCachedModels(cacheJson)) {
-          appendUniqueModel(models, seen, slug);
-        }
+        cached = extractCodexCachedModelDetails(cacheJson);
       }
     }
-    return models;
+    const defaultSource =
+      (configuredModel
+        ? cached.find((entry) => entry.id === configuredModel)
+        : undefined) ?? cached[0];
+    appendUniqueModelInfo(details, seen, {
+      ...(defaultSource ?? {}),
+      id: "default",
+    });
+    if (configuredModel) {
+      const matched = cached.find((entry) => entry.id === configuredModel);
+      appendUniqueModelInfo(details, seen, matched ?? { id: configuredModel });
+    }
+    for (const item of cached) {
+      appendUniqueModelInfo(details, seen, item);
+    }
+    return details;
   }
+
+  appendUniqueModelInfo(details, seen, { id: "default" });
 
   if (tool === "claude") {
     const claudeDir =
@@ -172,16 +293,18 @@ export async function discoverLocalCliModels(
       if (settingsRaw) {
         try {
           const parsed = JSON.parse(settingsRaw) as { model?: unknown };
-          appendUniqueModel(models, seen, parsed.model);
+          if (typeof parsed.model === "string") {
+            appendUniqueModelInfo(details, seen, { id: parsed.model });
+          }
         } catch {
           /* Ignore unreadable settings; aliases below remain usable. */
         }
       }
     }
     for (const alias of LOCAL_CLI_DEFAULT_MODELS.claude) {
-      appendUniqueModel(models, seen, alias);
+      appendUniqueModelInfo(details, seen, { id: alias });
     }
-    return models;
+    return details;
   }
 
   const geminiDir =
@@ -195,24 +318,35 @@ export async function discoverLocalCliModels(
       try {
         const parsed = JSON.parse(settingsRaw) as { model?: unknown };
         if (typeof parsed.model === "string") {
-          appendUniqueModel(models, seen, parsed.model);
+          appendUniqueModelInfo(details, seen, { id: parsed.model });
         } else if (
           parsed.model &&
           typeof parsed.model === "object" &&
           !Array.isArray(parsed.model)
         ) {
-          appendUniqueModel(
-            models,
-            seen,
-            (parsed.model as { name?: unknown }).name,
-          );
+          const name = (parsed.model as { name?: unknown }).name;
+          if (typeof name === "string") {
+            appendUniqueModelInfo(details, seen, { id: name });
+          }
         }
       } catch {
         /* Ignore unreadable settings; "default" remains available. */
       }
     }
   }
-  return models;
+  return details;
+}
+
+/**
+ * Discovers live model choices from local CLI configuration and caches instead of
+ * relying on hardcoded slugs that become obsolete across CLI versions and accounts.
+ */
+export async function discoverLocalCliModels(
+  tool: LocalCliTool,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): Promise<string[]> {
+  const details = await discoverLocalCliModelDetails(tool, env);
+  return details.map((entry) => entry.id);
 }
 
 // Host CLI auth lives in the user's home/XDG config directories, never in Wrenly app secrets.
@@ -236,9 +370,10 @@ const MAX_REQUEST_BYTES = 8 * 1024 * 1024;
 const MAX_CLI_OUTPUT_BYTES = 2 * 1024 * 1024;
 const MAX_CLI_STDERR_BYTES = 64 * 1024;
 const PROBE_TIMEOUT_MS = 5_000;
-const DEFAULT_TIMEOUT_MS = 180_000;
+const DEFAULT_TIMEOUT_MS = 300_000;
 const MAX_TIMEOUT_MS = 600_000;
 const KILL_GRACE_MS = 200;
+const CODEX_EXIT_GRACE_MS = 1_500;
 
 export function isLocalCliTool(value: unknown): value is LocalCliTool {
   return (
@@ -304,32 +439,74 @@ function killTree(pid: number | undefined, signal: "SIGTERM" | "SIGKILL"): void 
   }
 }
 
+interface CodexJsonUsage {
+  input_tokens?: number;
+  cached_input_tokens?: number;
+  output_tokens?: number;
+  reasoning_output_tokens?: number;
+}
+
+interface CodexJsonParsedResult {
+  agentMessageText?: string;
+  turnCompleted: boolean;
+  turnFailedMessage?: string;
+  usage?: CodexJsonUsage;
+}
+
 async function runCliProcess(input: {
   argv: [string, ...string[]];
   cwd?: string;
   env: Record<string, string>;
   stdinText?: string;
   signal: AbortSignal;
-}): Promise<{ exitCode: number; stdout: Buffer; stderr: string }> {
+  codexJsonMode?: boolean;
+}): Promise<{
+  exitCode: number;
+  stdout: Buffer;
+  stderr: string;
+  codexJson?: CodexJsonParsedResult;
+}> {
   const [command, ...args] = input.argv;
-  return await new Promise<{ exitCode: number; stdout: Buffer; stderr: string }>(
+  return await new Promise<{
+    exitCode: number;
+    stdout: Buffer;
+    stderr: string;
+    codexJson?: CodexJsonParsedResult;
+  }>(
     (resolve, reject) => {
       let settled = false;
       let killTimer: ReturnType<typeof setTimeout> | undefined;
+      let postCompletionTimer: ReturnType<typeof setTimeout> | undefined;
       let child: ChildProcessByStdio<Writable, Readable, Readable>;
+      const codexState: CodexJsonParsedResult = { turnCompleted: false };
+      let jsonLineBuffer = "";
+
+      const clearTimers = (): void => {
+        if (killTimer) clearTimeout(killTimer);
+        if (postCompletionTimer) clearTimeout(postCompletionTimer);
+      };
       const finishError = (err: unknown): void => {
         if (settled) return;
         settled = true;
-        if (killTimer) clearTimeout(killTimer);
+        clearTimers();
         input.signal.removeEventListener("abort", onAbort);
         reject(err);
       };
-      const finishOk = (exitCode: number, stdout: Buffer, stderr: string): void => {
+      const finishOk = (
+        exitCode: number,
+        stdout: Buffer,
+        stderr: string,
+      ): void => {
         if (settled) return;
         settled = true;
-        if (killTimer) clearTimeout(killTimer);
+        clearTimers();
         input.signal.removeEventListener("abort", onAbort);
-        resolve({ exitCode, stdout, stderr });
+        resolve({
+          exitCode,
+          stdout,
+          stderr,
+          ...(input.codexJsonMode ? { codexJson: codexState } : {}),
+        });
       };
       const onAbort = (): void => {
         killTree(child?.pid, "SIGTERM");
@@ -337,12 +514,16 @@ async function runCliProcess(input: {
           killTree(child?.pid, "SIGKILL");
         }, KILL_GRACE_MS);
         finishError(
-          new InferenceTransportError("Inference was cancelled or reached its deadline."),
+          new InferenceTransportError(
+            "Inference was cancelled or reached its deadline.",
+          ),
         );
       };
       if (input.signal.aborted) {
         reject(
-          new InferenceTransportError("Inference was cancelled or reached its deadline."),
+          new InferenceTransportError(
+            "Inference was cancelled or reached its deadline.",
+          ),
         );
         return;
       }
@@ -359,6 +540,77 @@ async function runCliProcess(input: {
       const errChunks: Buffer[] = [];
       let errBytes = 0;
 
+      const processJsonLine = (rawLine: string): void => {
+        const line = rawLine.trim();
+        if (!line) return;
+        let ev: unknown;
+        try {
+          ev = JSON.parse(line);
+        } catch {
+          return;
+        }
+        if (!ev || typeof ev !== "object" || Array.isArray(ev)) return;
+        const record = ev as {
+          type?: unknown;
+          item?: { type?: unknown; text?: unknown };
+          usage?: {
+            input_tokens?: unknown;
+            cached_input_tokens?: unknown;
+            output_tokens?: unknown;
+            reasoning_output_tokens?: unknown;
+          };
+          error?: { message?: unknown };
+          message?: unknown;
+        };
+        if (
+          record.type === "item.completed" &&
+          record.item?.type === "agent_message" &&
+          typeof record.item.text === "string"
+        ) {
+          codexState.agentMessageText = record.item.text;
+        } else if (record.type === "turn.failed") {
+          const msg =
+            typeof record.error?.message === "string"
+              ? record.error.message
+              : typeof record.message === "string"
+                ? record.message
+                : undefined;
+          if (msg) codexState.turnFailedMessage = msg;
+        } else if (record.type === "turn.completed") {
+          codexState.turnCompleted = true;
+          if (record.usage && typeof record.usage === "object") {
+            codexState.usage = {
+              ...(typeof record.usage.input_tokens === "number"
+                ? { input_tokens: record.usage.input_tokens }
+                : {}),
+              ...(typeof record.usage.cached_input_tokens === "number"
+                ? { cached_input_tokens: record.usage.cached_input_tokens }
+                : {}),
+              ...(typeof record.usage.output_tokens === "number"
+                ? { output_tokens: record.usage.output_tokens }
+                : {}),
+              ...(typeof record.usage.reasoning_output_tokens === "number"
+                ? { reasoning_output_tokens: record.usage.reasoning_output_tokens }
+                : {}),
+            };
+          }
+          // Codex CLI occasionally lingers after emitting turn.completed and writing -o;
+          // force-close the group after a brief grace window once output is complete.
+          if (!postCompletionTimer) {
+            postCompletionTimer = setTimeout(() => {
+              if (settled) return;
+              killTree(child?.pid, "SIGTERM");
+              setTimeout(() => killTree(child?.pid, "SIGKILL"), KILL_GRACE_MS);
+              finishOk(
+                0,
+                Buffer.concat(outChunks),
+                Buffer.concat(errChunks).toString("utf8"),
+              );
+            }, CODEX_EXIT_GRACE_MS);
+          }
+        }
+      };
+
       child.stdout.on("data", (chunk: Buffer) => {
         outBytes += chunk.length;
         if (outBytes > MAX_CLI_OUTPUT_BYTES) {
@@ -371,6 +623,12 @@ async function runCliProcess(input: {
           return;
         }
         outChunks.push(chunk);
+        if (input.codexJsonMode) {
+          jsonLineBuffer += chunk.toString("utf8");
+          const lines = jsonLineBuffer.split("\n");
+          jsonLineBuffer = lines.pop() ?? "";
+          for (const line of lines) processJsonLine(line);
+        }
       });
       child.stderr.on("data", (chunk: Buffer) => {
         if (errBytes < MAX_CLI_STDERR_BYTES) {
@@ -388,6 +646,10 @@ async function runCliProcess(input: {
         );
       });
       child.once("close", (code) => {
+        if (input.codexJsonMode && jsonLineBuffer.trim()) {
+          processJsonLine(jsonLineBuffer);
+          jsonLineBuffer = "";
+        }
         if (input.signal.aborted) {
           finishError(
             new InferenceTransportError(
@@ -425,6 +687,7 @@ export async function probeLocalCli(
 ): Promise<{
   state: "ready" | "error";
   models: string[];
+  modelDetails?: LocalCliModelInfo[];
   error?: { message: string };
 }> {
   const hostEnv = pickLocalCliHostEnv(options?.env);
@@ -462,9 +725,11 @@ export async function probeLocalCli(
         },
       };
     }
+    const modelDetails = await discoverLocalCliModelDetails(tool, hostEnv);
     return {
       state: "ready",
-      models: await discoverLocalCliModels(tool, hostEnv),
+      models: modelDetails.map((item) => item.id),
+      modelDetails,
     };
   } catch (error) {
     return {
@@ -485,6 +750,7 @@ export async function probeLocalCli(
 function flattenMessages(
   messages: unknown,
   requireJsonObject: boolean,
+  codexDirectMode = false,
 ): string {
   if (!Array.isArray(messages) || !messages.length) {
     throw new InferenceTransportError("Inference messages are required.");
@@ -518,6 +784,10 @@ function flattenMessages(
     sections.push(`[${role}]\n${text}`);
   }
   let prompt = sections.join("\n\n");
+  if (codexDirectMode) {
+    prompt +=
+      "\n\nEXECUTION NOTE: Respond directly in a single message without running shell commands or inspecting the filesystem.";
+  }
   if (requireJsonObject) {
     prompt +=
       "\n\nOUTPUT REQUIREMENT: Return ONLY one valid JSON object. No markdown code fences, no prose before or after.";
@@ -544,6 +814,10 @@ function buildCliCommand(
   tmpDir: string,
   outFile: string,
   model: string | undefined,
+  options?: {
+    reasoningEffort?: LocalCliReasoningEffort;
+    serviceTier?: LocalCliServiceTier;
+  },
 ): [string, ...string[]] {
   const explicitModel =
     model && model !== "default" ? model.trim() : undefined;
@@ -557,9 +831,25 @@ function buildCliCommand(
       "--ignore-user-config",
       "--ignore-rules",
       "--skip-git-repo-check",
+      "--disable",
+      "apps",
+      "--disable",
+      "daemon_auto_start",
+      "-c",
+      "mcp_servers={}",
+      "-c",
+      "plugins={}",
+      "--json",
       "-C",
       tmpDir,
       ...(explicitModel ? ["-m", explicitModel] : []),
+      ...(options?.reasoningEffort
+        ? [
+            "-c",
+            `model_reasoning_effort=${JSON.stringify(options.reasoningEffort)}`,
+          ]
+        : []),
+      ...(options?.serviceTier === "fast" ? ["-c", 'service_tier="fast"'] : []),
       "-o",
       outFile,
       "-",
@@ -637,19 +927,32 @@ export function createCliInferenceFetch(configuration: {
       model?: unknown;
       messages?: unknown;
       response_format?: { type?: unknown };
+      reasoning_effort?: unknown;
+      service_tier?: unknown;
     };
     if (data.stream === true) {
       throw new InferenceTransportError(
         "Streaming inference is not enabled for this transport.",
       );
     }
+    const runtimeEnv = configuration.env ?? process.env;
     const requireJsonObject = data.response_format?.type === "json_object";
-    const prompt = flattenMessages(data.messages, requireJsonObject);
+    const prompt = flattenMessages(
+      data.messages,
+      requireJsonObject,
+      configuration.tool === "codex",
+    );
     const model = typeof data.model === "string" ? data.model : undefined;
+    const reasoningEffort =
+      normalizeReasoningEffort(data.reasoning_effort) ??
+      normalizeReasoningEffort(runtimeEnv.WRENLY_MODEL_REASONING_EFFORT);
+    const serviceTier =
+      normalizeServiceTier(data.service_tier) ??
+      normalizeServiceTier(runtimeEnv.WRENLY_MODEL_SERVICE_TIER);
     const hostEnv = pickLocalCliHostEnv(configuration.env);
     const binary =
       configuration.binaryOverride ??
-      resolveLocalCliBinary(configuration.tool, configuration.env ?? process.env);
+      resolveLocalCliBinary(configuration.tool, runtimeEnv);
     if (!binary) {
       return Response.json(
         {
@@ -670,16 +973,18 @@ export function createCliInferenceFetch(configuration: {
       tmpDir,
       outFile,
       model,
+      { reasoningEffort, serviceTier },
     );
     try {
-      const { exitCode, stdout, stderr } = await runCliProcess({
+      const { exitCode, stdout, stderr, codexJson } = await runCliProcess({
         argv,
         cwd: tmpDir,
         env: hostEnv,
         stdinText: prompt,
         signal,
+        codexJsonMode: configuration.tool === "codex",
       });
-      if (exitCode !== 0) {
+      if (exitCode !== 0 && !codexJson?.turnCompleted) {
         return Response.json(
           {
             error: {
@@ -687,33 +992,69 @@ export function createCliInferenceFetch(configuration: {
               type: "provider_error",
             },
           },
-          { status: classifyCliStderrStatus(stderr) },
+          {
+            status: classifyCliStderrStatus(
+              [stderr, codexJson?.turnFailedMessage].filter(Boolean).join("\n"),
+            ),
+          },
         );
       }
       let content = "";
-      if (configuration.tool === "codex" && existsSync(outFile)) {
-        const info = await stat(outFile);
-        if (info.size > MAX_CLI_OUTPUT_BYTES) {
-          throw new InferenceTransportError(
-            "The inference response exceeds its supported size.",
-          );
+      if (configuration.tool === "codex") {
+        if (existsSync(outFile)) {
+          const info = await stat(outFile);
+          if (info.size > MAX_CLI_OUTPUT_BYTES) {
+            throw new InferenceTransportError(
+              "The inference response exceeds its supported size.",
+            );
+          }
+          content = await readFile(outFile, "utf8");
         }
-        content = await readFile(outFile, "utf8");
+        if (!content.trim() && codexJson?.agentMessageText) {
+          content = codexJson.agentMessageText;
+        }
       } else {
         content = stdout.toString("utf8");
       }
       content = content.trim();
       if (requireJsonObject) content = unwrapSingleJsonFence(content);
       if (!content) {
+        if (codexJson?.turnFailedMessage) {
+          return Response.json(
+            {
+              error: {
+                message: "The local CLI provider could not complete the request.",
+                type: "provider_error",
+              },
+            },
+            {
+              status: classifyCliStderrStatus(
+                `${stderr}\n${codexJson.turnFailedMessage}`,
+              ),
+            },
+          );
+        }
         throw new InferenceTransportError(
           "The local CLI provider returned an empty response.",
         );
       }
+      const usage =
+        codexJson?.usage &&
+        typeof codexJson.usage.input_tokens === "number" &&
+        typeof codexJson.usage.output_tokens === "number"
+          ? {
+              prompt_tokens: codexJson.usage.input_tokens,
+              completion_tokens: codexJson.usage.output_tokens,
+              total_tokens:
+                codexJson.usage.input_tokens + codexJson.usage.output_tokens,
+            }
+          : undefined;
       return Response.json({
         id: `cli-${crypto.randomUUID()}`,
         object: "chat.completion",
         created: Math.floor(Date.now() / 1000),
         model: model || "default",
+        ...(usage ? { usage } : {}),
         choices: [
           {
             index: 0,
