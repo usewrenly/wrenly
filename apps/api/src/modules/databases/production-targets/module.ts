@@ -91,8 +91,11 @@ const defaults: Adapters = {
             await runProjectProductionProvisionOnce({ ...input, signal }),
           ),
       },
-      log: (stage) =>
-        logger.info("Production database control work needs review", { stage }),
+      log: (stage, errorName) =>
+        logger.info("Production database control work needs review", {
+          stage,
+          ...(errorName ? { errorName } : {}),
+        }),
     }),
   resources: (input) => createProductionClusterResourceWorker(input),
 };

@@ -10,6 +10,21 @@ import type { AccessPrincipal } from "../../../auth/access/access-context";
 import { readDatabaseActionInput } from "../../http/action-input";
 const UUID = z.uuid();
 const MAX_BODY_BYTES = 24 * 1024;
+function describeConnectionZodError(error: z.ZodError): string {
+  const path = error.issues[0]?.path.join(".") ?? "";
+  if (path === "target.host")
+    return "Use a private DNS hostname (for example pg.wrenly.internal), not an IP address like 127.0.0.1.";
+  if (path === "target.port") return "Enter a port number between 1 and 65535.";
+  if (path === "target.database")
+    return "Enter a valid PostgreSQL database name.";
+  if (path === "credential.user")
+    return "Enter a valid PostgreSQL management role name.";
+  if (path === "credential.password")
+    return "Enter a valid management password.";
+  if (path === "confirmTarget")
+    return "Check the confirmation box before saving.";
+  return "Review the connection fields and explicit confirmation.";
+}
 const HEADERS = {
   "Cache-Control": "private, no-store",
   Vary: "Cookie",
@@ -111,10 +126,7 @@ export function createInstanceProductionHttpHandlers(
       });
     } catch (error) {
       if (error instanceof z.ZodError)
-        return fail(
-          400,
-          "Review the connection fields and explicit confirmation.",
-        );
+        return fail(400, describeConnectionZodError(error));
       const status =
         error instanceof Error && "status" in error ? error.status : undefined;
       if (status === 403 || status === 404)
