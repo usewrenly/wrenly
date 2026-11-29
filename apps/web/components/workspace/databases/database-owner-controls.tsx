@@ -44,6 +44,7 @@ import {
   ListChecksIcon,
   ArrowRightIcon,
 } from "lucide-react";
+import { ReviewDatabaseInChat } from "./review-in-chat";
 import { Button } from "@/components/ui/button";
 type Environment = "development" | "production";
 type Kind = DatabaseAction["kind"];
@@ -430,6 +431,9 @@ export function DatabaseOwnerControls({
             </div>
           ) : !choice && !notice && !recovery ? (
             <div className="database-command-choices">
+              {selected === "development" && resource?.status === "ready" && selectedBuildId && selectedBuildSuccessful && (
+                <ReviewDatabaseInChat actorId={actorId} projectId={projectId} resourceId={resource.id} revision={resource.revision} buildId={selectedBuildId} />
+              )}
               {available.map((kind) => {
                 const Icon = ACTION_ICONS[kind];
                 return (
