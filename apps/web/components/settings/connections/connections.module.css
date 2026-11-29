@@ -187,6 +187,143 @@
   font-weight: 550;
   text-decoration: underline;
 }
+.pipelinePanel {
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-surface);
+  overflow: hidden;
+}
+.pipelineRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 20px 22px;
+  border-bottom: 1px solid var(--color-border);
+}
+.pipelineStep {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 1px solid var(--color-border-2);
+  background: var(--color-surface-2);
+  font: 11px var(--font-mono);
+  font-weight: 600;
+  color: var(--color-text-2);
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+.pipelineBody {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pipelineBody h3 {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-text-1);
+}
+.pipelineBody p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--color-text-2);
+}
+.pipelineLinks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  margin-top: 2px;
+}
+.pipelineLinks a {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--color-text-1);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.pipelineNote {
+  padding: 13px 22px;
+  background: var(--color-surface-2);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--color-text-2);
+}
+.productionSection {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 4px;
+}
+.productionStack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.githubTopRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.githubTopRow > a {
+  font-size: 12px;
+  font-weight: 550;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.githubStepBox {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 20px;
+  border-radius: 10px;
+  border: 1px solid var(--color-border);
+  background: var(--color-bg);
+}
+.githubStepHeading {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.githubStepHeading h3,
+.githubAccountBar h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-text-1);
+}
+.githubStepHeading p,
+.githubAccountBar p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--color-text-2);
+}
+.githubAccountBar {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.githubDangerRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-border);
+  font-size: 12px;
+  color: var(--color-text-2);
+}
 .github .body {
   min-width: 0;
   flex: 1;
