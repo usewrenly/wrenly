@@ -19,7 +19,7 @@ browserTest("database viewer enforces explicit rows, Production confirmation, Vi
     css = (await Promise.all(built.map(file => readFile(join(web, ".next/static/css", file), "utf8")))).join("\n") + await readFile(join(web, "components/workspace/databases/database-overview.css"), "utf8");
   }
   let setupPending = false;
-  let statusSlow = false, reviewFails = true;
+  let statusSlow = false, reviewFails = true, viewFails = false;
   let bundle = "", owner = true, delay = false, productionConfirmed = false, empty = false, interrupted = false, report: unknown;
   const commands: string[] = [];
   const receipts = new Map<string, { operationId: string; resourceId: string; replayed: boolean }>();
@@ -28,6 +28,7 @@ browserTest("database viewer enforces explicit rows, Production confirmation, Vi
     const url = new URL(request.url);
     if (url.pathname === "/bundle.js") return new Response(bundle, { headers: { "content-type": "text/javascript; charset=utf-8" } });
     if (url.pathname === "/report") { report = await request.json(); return new Response("ok"); }
+    if (url.pathname === "/view-failure") { viewFails = !viewFails; return new Response("ok"); }
     if (url.pathname === "/status-slow") { statusSlow = true; return new Response("ok"); }
     if (url.pathname === "/interrupted") { interrupted = true; return new Response("ok"); }
     if (url.pathname === "/empty") { empty = true; return new Response("ok"); }
@@ -80,6 +81,7 @@ browserTest("database viewer enforces explicit rows, Production confirmation, Vi
       return Response.json(receipt, { status: 202 });
     }
     if (url.pathname.endsWith("/databases/view")) {
+      if (viewFails) return Response.json({ error: "Resource changed" }, { status: 409 });
       const rows = url.searchParams.get("rows") === "true";
       reads.push({ rows, owner, environment: url.searchParams.get("environment") ?? "", delayed: delay && rows, confirmed: productionConfirmed });
       if (rows && !owner) return Response.json({ error: "Forbidden" }, { status: 403 });
@@ -121,6 +123,11 @@ const button=text=>Array.from(document.querySelectorAll('button')).find(b=>(b.ge
  if(document.body.textContent.includes('PRIVATE_ROW'))throw Error('Rows read before table choice');
  button('notes').click();await until(()=>document.body.textContent.includes('PRIVATE_ROW'));
  if(document.querySelector('img'))throw Error('Row text became HTML');
+ await fetch('/view-failure');button('Reload database view').click();
+ await until(()=>button('Reload this view'));
+ if(document.body.textContent.includes('PRIVATE_ROW'))throw Error('Reload failure retained private rows');
+ await fetch('/view-failure');button('Reload this view').click();
+ await until(()=>document.body.textContent.includes('PRIVATE_ROW'));
  button('Schema').click();await until(()=>!document.body.textContent.includes('PRIVATE_ROW'));
  await fetch('/viewer',{method:'POST'});button('Database overview').click();await until(()=>button('Inspect schema'));
  if(button('Browse data'))throw Error('Viewer received row navigation');

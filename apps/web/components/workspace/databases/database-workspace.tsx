@@ -128,6 +128,7 @@ export function DatabaseWorkspace({
         capabilities={status.capabilities}
         initialView={selection.view}
         onClose={reload}
+        onReload={() => { void query.refetch(); }}
       />
     );
   return (

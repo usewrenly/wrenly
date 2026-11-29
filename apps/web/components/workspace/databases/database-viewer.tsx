@@ -1,7 +1,7 @@
 "use client";
 /** Explicit read-only table/schema selection; application text never becomes HTML or an executable link. */
 import { useState } from "react";
-import { ArrowLeftIcon, Table2Icon, KeyRoundIcon } from "lucide-react";
+import { ArrowLeftIcon, Table2Icon, KeyRoundIcon, RefreshCwIcon } from "lucide-react";
 import type { DatabaseResourceStatus } from "@wrenly/db/app-database-resource-contract";
 import { useDatabaseView } from "@/hooks/use-database-view";
 import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
@@ -9,9 +9,9 @@ import { Button } from "@/components/ui/button";
 type Resource = DatabaseResourceStatus["resources"][number];
 
 /** Parent keys this component by project/resource/revision, so changing any of them removes prior rows. */
-export function DatabaseViewer({ projectId, resource, capabilities, initialView, onClose }: {
+export function DatabaseViewer({ projectId, resource, capabilities, initialView, onClose, onReload }: {
   projectId: string; resource: Resource; capabilities: DatabaseResourceStatus["capabilities"];
-  initialView: "rows" | "schema"; onClose: () => void;
+  initialView: "rows" | "schema"; onClose: () => void; onReload?: () => void;
 }): React.JSX.Element {
   const production = resource.environment === "production";
   const canReadRows = production ? capabilities.productionRows : capabilities.developmentRows;
@@ -19,9 +19,15 @@ export function DatabaseViewer({ projectId, resource, capabilities, initialView,
   const [table, setTable] = useState<string | undefined>();
   const [after, setAfter] = useState<string | undefined>();
   const [confirmRows, setConfirmRows] = useState(false);
+  const [reloadVersion, setReloadVersion] = useState(0);
+  const reload = (): void => {
+    setAfter(undefined);
+    setReloadVersion((version) => version + 1);
+    onReload?.();
+  };
   const selection = { resourceId: resource.id, revision: resource.revision, environment: resource.environment,
     rows: mode === "rows" && Boolean(table), ...(table ? { table } : {}), ...(after ? { after } : {}) };
-  const view = useDatabaseView(projectId, selection);
+  const view = useDatabaseView(projectId, selection, reloadVersion);
   const result = view.status === "loaded" ? view.result : null;
   const chooseMode = (value: "rows" | "schema"): void => {
     if (value === "rows" && !canReadRows) return;
@@ -31,7 +37,8 @@ export function DatabaseViewer({ projectId, resource, capabilities, initialView,
   return <section className="project-database" aria-label="Database viewer">
     <button type="button" onClick={onClose}><ArrowLeftIcon aria-hidden="true" /> Database overview</button>
     <header className="database-heading"><div><p className="home-eyebrow">{production ? "Production" : "Development"} · Read only</p>
-      <h1>{table ?? "Explore your database"}</h1><p>{production ? "Real application data. Inspect with care." : "Inspect your app’s tables and schema."}</p></div></header>
+      <h1>{table ?? "Explore your database"}</h1><p>{production ? "Real application data. Inspect with care." : "Inspect your app’s tables and schema."}</p></div>
+      <button type="button" className="database-refresh" aria-label="Reload database view" onClick={reload} disabled={view.status === "loading"}><RefreshCwIcon aria-hidden="true" /></button></header>
     <div className="database-browser">
       <aside className="database-table-list" aria-label="Database tables"><h2>Tables</h2>
         {result?.tables.map((name) => <button type="button" key={name} aria-pressed={table === name}
@@ -46,6 +53,7 @@ export function DatabaseViewer({ projectId, resource, capabilities, initialView,
       {view.status === "loading" ? <p role="status" className="database-view-message">Loading the selected view…</p>
         : view.status === "unavailable" ? <div role="status" className="database-view-message"><h2>This view is unavailable.</h2>
           <p>Your resource, schema or access may have changed. Reload its status before continuing.</p>
+          <button type="button" onClick={reload}>Reload this view</button>
           <button type="button" onClick={onClose}>Return to database status</button></div>
         : !table ? <p className="database-view-message">Select a table to inspect its schema or rows.</p>
         : mode === "schema" ? <div className="database-data-scroll"><table><caption className="sr-only">{table} schema</caption>
