@@ -25,6 +25,7 @@ import { CLI_VERSION } from "./install/release";
 import { createLocalProbes } from "./probes";
 import type { Probes, Options } from "./contracts";
 import { installNew, resumeInstallation } from "./commands/installation";
+import { resolveDefaultDirectory } from "./install/state";
 import {
   inspectInstallationStatus,
   changeInstallationRuntime,
@@ -209,6 +210,10 @@ if (import.meta.main) {
       (rawArgs.length === 0 ||
         (rawArgs[0] === "install" && !rawArgs.includes("--yes")));
     try {
+      const detectedDirectory = resolveDefaultDirectory(
+        process.cwd(),
+        homedir(),
+      );
       const args = shouldRunWizard
         ? await runInstallWizard(
             rawArgs,
@@ -222,7 +227,7 @@ if (import.meta.main) {
         args,
         output,
         createLocalProbes(),
-        join(homedir(), "wrenly"),
+        detectedDirectory,
         decorated,
       );
     } catch (error) {
