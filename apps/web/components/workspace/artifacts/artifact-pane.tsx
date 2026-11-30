@@ -375,6 +375,12 @@ export function ArtifactPane({
                                   publishing.state.deployment.errorCode ?? ""
                                 ] ??
                                   "Publishing was interrupted. The application may still be running. The instance administrator must reconcile it before another attempt."}
+                                <details className="mt-2 text-xs">
+                                  <summary className="cursor-pointer underline">Recover this publishing attempt</summary>
+                                  <p className="mt-2">After checking that remote work has settled, run this from the Wrenly installation. It inspects saved effects; it does not publish again.</p>
+                                  <code className="mt-2 block select-all break-all">{`bun run --cwd apps/api reconcile-deployment ${publishing.state.deployment.id} --confirm-remote-settled`}</code>
+                                  <p className="mt-2">If runtime setup already started, follow the Production recovery guide instead. Refresh publishing status after recovery, then explicitly publish a new attempt.</p>
+                                </details>
                               </span>
                             )}
                             {publishing.state.deployment?.status ===
