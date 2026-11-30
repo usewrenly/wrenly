@@ -64,7 +64,7 @@ async function runDatabaseAdministrator(input: {
   fence: DatabaseRuntimeFence;
   signal: AbortSignal;
   mode?:
-    "inspect" | "enforce-policy" | "terminate-reader" | "terminate-migrator" | "terminate-runtime";
+    "inspect" | "verify-runtime-idle" | "enforce-policy" | "terminate-reader" | "terminate-migrator" | "terminate-runtime";
 }): Promise<string | undefined> {
   let directory: string | undefined,
     child: Bun.Subprocess<"pipe", "ignore", "ignore"> | undefined;
@@ -132,7 +132,7 @@ async function runDatabaseAdministrator(input: {
     });
     await input.fence.beforeEffect({
       kind:
-        input.mode === "inspect"
+        (input.mode === "inspect" || input.mode === "verify-runtime-idle")
           ? "inspect-schema"
           : input.mode === "enforce-policy"
             ? "enforce-policy"
@@ -225,7 +225,7 @@ async function runDatabaseAdministrator(input: {
     cleaned = true;
     await input.fence.acknowledgeEffect({
       kind:
-        input.mode === "inspect"
+        (input.mode === "inspect" || input.mode === "verify-runtime-idle")
           ? "inspect-schema"
           : input.mode === "enforce-policy"
             ? "enforce-policy"
@@ -329,4 +329,9 @@ export async function cleanupManagedDatabaseInspector(
       throw new DatabaseRuntimeError("inspector cleanup");
   }
   await assertHeld();
+}
+
+/** Checks only the original resource's runtime role; the caller must first verify app/socket absence. */
+export async function verifyManagedDatabaseRuntimeIdle(input: AdministratorInput): Promise<void> {
+  await runDatabaseAdministrator({ ...input, mode: "verify-runtime-idle" });
 }

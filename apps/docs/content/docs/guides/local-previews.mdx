@@ -116,3 +116,30 @@ Try the refresh control to request a new link, or **Open in new tab**. Incognito
 cross-site-cookie restrictions can affect embedding. Supporting browsers use a
 partitioned viewing cookie, keeping it separate from the builder's login cookie.
 Expired sessions, revoked sharing and expired grants still deny access.
+
+## When unfinished cleanup blocks the queue
+
+A stopped preview can still hold a slot while Wrenly checks that its application,
+connection socket and database sessions have closed. This protects your database
+from an old process reconnecting while new work starts. Refreshing the browser
+cannot clear that reservation.
+
+An instance administrator can reconcile an expired **session cleanup** after stopping
+the API runtime, while keeping its control PostgreSQL service running. From `apps/api`
+in the same installation, with its original private data directory available:
+
+```bash
+bun --no-env-file --env-file=../../.env \
+  src/modules/databases/preview-runtime/reconcile-preview-cleanup.ts \
+  PREVIEW_UUID --confirm-clients-stopped
+```
+
+This command accepts only the original saved cleanup targets. It verifies that the
+application and socket are absent and that the original database has no application
+sessions, then finishes the preview's disposable artifact cleanup. It never reruns
+migrations, resets data or starts a new preview. A stopped, verified database has
+no live sessions and is left stopped. Restart the API afterwards; prepare a new
+preview explicitly when the database is running.
+
+If verification fails, the reservation stays in place. Do not delete its database
+records or Docker storage to force the queue forward.

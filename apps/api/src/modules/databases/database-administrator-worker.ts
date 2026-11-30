@@ -5,6 +5,7 @@ import postgres from "@wrenly/db/app-database-driver";
 import { drizzle } from "drizzle-orm/postgres-js";
 import {
   provisionAppDatabaseRoles,
+  assertAppDatabaseRuntimeIdle,
   enforceAppDatabaseRolePolicy,
   terminateAppDatabaseSessions,
   validateAppDatabaseCredentials,
@@ -59,6 +60,7 @@ async function main(): Promise<void> {
       "terminate-reader",
       "terminate-migrator",
       "terminate-runtime",
+      "verify-runtime-idle",
     ].includes(String(mode))
   )
     throw new Error("Invalid helper mode");
@@ -115,7 +117,9 @@ async function main(): Promise<void> {
         `WRENLY_DATABASE_SCHEMA_V1:${await inspectAppDatabaseSchema(drizzle(client))}\n`,
       );
     else {
-      if (mode === "enforce-policy")
+      if (mode === "verify-runtime-idle")
+        await assertAppDatabaseRuntimeIdle(drizzle(client), input.resourceId, input.credentials);
+      else if (mode === "enforce-policy")
         await enforceAppDatabaseRolePolicy(
           drizzle(client),
           input.resourceId,
