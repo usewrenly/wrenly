@@ -39,6 +39,10 @@ import { useDictation } from "./dictation/use-dictation";
 import { DictationPanel } from "./dictation/dictation-panel";
 import { insertTranscriptText } from "./dictation/insert-transcript";
 import {
+  ContextUsagePopover,
+  type ComposerContextUsage,
+} from "./context-usage-popover";
+import {
   CornerDownLeftIcon,
   MicIcon,
   PaperclipIcon,
@@ -75,6 +79,7 @@ interface ComposerProps {
   placeholder?: string;
   autoFocus?: boolean;
   variant?: "home" | "workspace";
+  contextUsage?: ComposerContextUsage;
 }
 
 export function Composer({
@@ -88,6 +93,7 @@ export function Composer({
   placeholder = "Describe the app you want to build…",
   autoFocus,
   variant = "workspace",
+  contextUsage,
   mode: controlledMode,
   onModeChange,
   draft,
@@ -643,16 +649,30 @@ export function Composer({
           </Popover.Portal>
         </Popover.Root>
         {!compact && (
-          <div className="composer-right-options">
+          <div className="composer-right-options gap-1">
             {mode === "plan" && (
               <span className="composer-plan-indicator">Plan</span>
             )}
             {choices}
+            <ContextUsagePopover
+              activeModel={activeModelOption}
+              draftText={prompt}
+              usage={contextUsage}
+              disabled={readOnly}
+            />
           </div>
         )}
 
         {/* Send */}
         <div className="composer-send">
+          {compact && (
+            <ContextUsagePopover
+              activeModel={activeModelOption}
+              draftText={prompt}
+              usage={contextUsage}
+              disabled={readOnly}
+            />
+          )}
           {dictation.available && (
             <button
               type="button"

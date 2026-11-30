@@ -25,15 +25,17 @@ function DialogClose({ ...props }: DialogPrimitive.Close.Props) {
 
 function DialogOverlay({
   className,
+  // Shell wraps authenticated routes in a Base UI Sheet (Dialog.Root), which
+  // marks route-level Dialogs as nested and causes DialogBackdrop to return null
+  // unless forceRender is enabled (DialogPortal still unmounts when closed).
+  forceRender = true,
   ...props
 }: DialogPrimitive.Backdrop.Props) {
   return (
     <DialogPrimitive.Backdrop
       data-slot="dialog-overlay"
-      className={cn(
-        "fixed inset-0 isolate z-50 duration-100 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
-        className,
-      )}
+      forceRender={forceRender}
+      className={cn("fixed inset-0 z-50 transition-opacity duration-150", className)}
       {...props}
     />
   );

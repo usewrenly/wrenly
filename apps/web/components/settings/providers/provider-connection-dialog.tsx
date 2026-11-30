@@ -124,13 +124,14 @@ export function ProviderConnectionDialog({
     }
   };
 
+  const isLocalCli = connection.protocol === "local-cli";
   const trimmedLabel = label.trim();
   const trimmedEndpoint = endpoint.trim().replace(/\/+$/, "");
   const trimmedToken = token.trim();
   const labelChanged = trimmedLabel !== connection.label;
-  const endpointChanged = trimmedEndpoint !== connection.endpoint;
+  const endpointChanged = !isLocalCli && trimmedEndpoint !== connection.endpoint;
   const enabledChanged = enabled !== connection.enabled;
-  const tokenProvided = trimmedToken.length > 0;
+  const tokenProvided = !isLocalCli && trimmedToken.length > 0;
   const hasGeneralChanges =
     labelChanged || endpointChanged || enabledChanged || tokenProvided;
 
@@ -284,47 +285,56 @@ export function ProviderConnectionDialog({
               />
             </label>
 
-            <label className="block space-y-1.5 text-sm">
-              <span>Endpoint URL</span>
-              <Input
-                type="url"
-                value={endpoint}
-                maxLength={2048}
-                required
-                disabled={busy}
-                onChange={(event) => setEndpoint(event.target.value)}
-              />
-              <p className="text-xs leading-relaxed text-[var(--color-text-3)]">
-                {requiresTokenForHostChange
-                  ? "Different host detected — enter the API token below so existing credentials are never sent to another host."
-                  : endpointChanged
-                    ? "Same host — your saved API token stays intact and the connection version rotates for new requests."
-                    : "Fix typos (such as /v2 to /v1) without recreating the connection. Changing the URL rotates its version so active or queued work keeps its original endpoint."}
+            {isLocalCli ? (
+              <p className="rounded-lg bg-[var(--color-surface-2)] p-3 text-xs leading-relaxed text-[var(--color-text-2)]">
+                This connection uses the personal CLI login configured on the
+                Wrenly host ({connection.endpoint}). No API token is stored.
               </p>
-            </label>
+            ) : (
+              <>
+                <label className="block space-y-1.5 text-sm">
+                  <span>Endpoint URL</span>
+                  <Input
+                    type="url"
+                    value={endpoint}
+                    maxLength={2048}
+                    required
+                    disabled={busy}
+                    onChange={(event) => setEndpoint(event.target.value)}
+                  />
+                  <p className="text-xs leading-relaxed text-[var(--color-text-3)]">
+                    {requiresTokenForHostChange
+                      ? "Different host detected — enter the API token below so existing credentials are never sent to another host."
+                      : endpointChanged
+                        ? "Same host — your saved API token stays intact and the connection version rotates for new requests."
+                        : "Fix typos (such as /v2 to /v1) without recreating the connection. Changing the URL rotates its version so active or queued work keeps its original endpoint."}
+                  </p>
+                </label>
 
-            <label className="block space-y-1.5 text-sm">
-              <span>New token</span>
-              <Input
-                type="password"
-                autoComplete="new-password"
-                value={token}
-                maxLength={8192}
-                disabled={busy}
-                onChange={(event) => setToken(event.target.value)}
-                placeholder={
-                  requiresTokenForHostChange
-                    ? "Required when changing to a new host"
-                    : connection.tokenConfigured
-                      ? "Leave blank to keep saved token"
-                      : "Optional API token"
-                }
-              />
-              <p className="text-xs leading-relaxed text-[var(--color-text-3)]">
-                Saved tokens are never returned to the browser. Entering a new
-                token replaces the encrypted credential on save.
-              </p>
-            </label>
+                <label className="block space-y-1.5 text-sm">
+                  <span>New token</span>
+                  <Input
+                    type="password"
+                    autoComplete="new-password"
+                    value={token}
+                    maxLength={8192}
+                    disabled={busy}
+                    onChange={(event) => setToken(event.target.value)}
+                    placeholder={
+                      requiresTokenForHostChange
+                        ? "Required when changing to a new host"
+                        : connection.tokenConfigured
+                          ? "Leave blank to keep saved token"
+                          : "Optional API token"
+                    }
+                  />
+                  <p className="text-xs leading-relaxed text-[var(--color-text-3)]">
+                    Saved tokens are never returned to the browser. Entering a
+                    new token replaces the encrypted credential on save.
+                  </p>
+                </label>
+              </>
+            )}
 
             <label className="flex items-center gap-2.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)] px-3 py-2.5 text-sm">
               <input
@@ -345,7 +355,7 @@ export function ProviderConnectionDialog({
                 disabled={
                   busy ||
                   !trimmedLabel ||
-                  !trimmedEndpoint ||
+                  (!isLocalCli && !trimmedEndpoint) ||
                   !hasGeneralChanges ||
                   requiresTokenForHostChange
                 }

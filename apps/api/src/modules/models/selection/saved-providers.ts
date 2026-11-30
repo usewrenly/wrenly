@@ -4,6 +4,7 @@
  * Execution resolves only that version; disabled, changed or imported legacy identities fail rather than silently falling back to another endpoint.
  */
 import { and, eq, isNull } from "drizzle-orm";
+import { parseLocalCliTool } from "@wrenly/inference";
 import { z } from "zod";
 import type { db } from "@wrenly/db";
 import {
@@ -58,11 +59,15 @@ async function savedMetadata(
         isNull(providerConnections.deletedAt),
       ),
     );
+  const localCliEnabled = process.env.WRENLY_LOCAL_CLI_PROVIDERS_ENABLED === "true";
+  const supportedProtocols = localCliEnabled
+    ? ["ollama", "openai-compatible", "local-cli"]
+    : ["ollama", "openai-compatible"];
   if (
     !row ||
     !row.enabled ||
     (identity.version && identity.version !== row.version) ||
-    !["ollama", "openai-compatible"].includes(row.protocol) ||
+    !supportedProtocols.includes(row.protocol) ||
     !["local", "cloud"].includes(row.kind)
   )
     throw new Error(
@@ -174,11 +179,33 @@ export async function resolveExecutionProvider(
     );
     if (saved.version !== parsed.version)
       throw new Error("The saved provider connection version changed.");
+    if (saved.protocol === "local-cli") {
+      const cliTool = parseLocalCliTool(saved.endpoint);
+      if (
+        process.env.WRENLY_LOCAL_CLI_PROVIDERS_ENABLED !== "true" ||
+        !cliTool
+      )
+        throw new Error(
+          "Local CLI providers are turned off on this instance.",
+        );
+      return {
+        id: savedProviderIdentity(saved.id, saved.version),
+        label: saved.label,
+        kind: "local",
+        networkScope: "local",
+        protocol: "local-cli",
+        cliTool,
+        baseUrl: "http://cli.local/v1",
+        apiKey: "local-cli",
+        displayUrl: saved.endpoint,
+      };
+    }
     return {
       id: savedProviderIdentity(saved.id, saved.version),
       label: saved.label,
       kind: saved.kind as "local" | "cloud",
       networkScope: saved.kind as "local" | "cloud",
+      protocol: saved.protocol === "ollama" ? "ollama" : "openai-compatible",
       baseUrl:
         saved.endpoint.replace(/\/+$/, "") +
         (saved.protocol === "ollama" ? "/v1" : ""),

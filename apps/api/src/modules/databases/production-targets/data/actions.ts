@@ -49,7 +49,7 @@ export async function admitProductionDatabaseAction(
     .digest("hex");
   return accessContext.run({ principal }, () =>
     database.transaction(async (tx) => {
-      await lockDatabaseQueues(tx);
+      await lockDatabaseQueues(tx, { wait: true });
       await requireProductionProjectOwner(tx, projectId, principal);
       const [replay] = await tx
         .select()

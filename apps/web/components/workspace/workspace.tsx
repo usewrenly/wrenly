@@ -31,18 +31,22 @@ import { StackBadge } from "@/components/shell/stack-badge";
 import { StatusPill } from "@/components/shell/status-pill";
 import { ProfileAvatar } from "@/components/account/profile-avatar";
 import { useProjectPin } from "@/hooks/use-project-pin";
+import { useProjectRename } from "@/hooks/use-project-rename";
 import {
   SettingsIcon,
   ArrowLeftRightIcon,
+  CheckIcon,
   ChevronDownIcon,
   MessageSquareIcon,
   PanelsTopLeftIcon,
+  PencilIcon,
   CodeIcon,
   TerminalIcon,
   DatabaseIcon,
   BookOpenIcon,
   PinIcon,
   PlusIcon,
+  XIcon,
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -76,6 +80,9 @@ export function Workspace({
   const execution = useBuildStream(projectId);
   const conversation = useConversation(projectId);
   const pin = useProjectPin();
+  const rename = useProjectRename();
+  const [renamingTitle, setRenamingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState("");
   const [mode, setMode] = useState<ConversationMode>("auto");
   const [side, setSide] = useState<"conversation-left" | "conversation-right">(
     "conversation-left",
@@ -94,6 +101,9 @@ export function Workspace({
   const [selectedBuildId, setSelectedBuildId] = useState<
     string | null | undefined
   >(undefined);
+  const [retryingFromBuildId, setRetryingFromBuildId] = useState<string | null>(
+    null,
+  );
   const [legacyDraft, setLegacyDraft] = useState<{
     id: string;
     text: string;
@@ -193,6 +203,8 @@ export function Workspace({
   }, []);
 
   useEffect(() => {
+    setRenamingTitle(false);
+    setTitleDraft("");
     observedActions.current.clear();
     handoff.current = null;
     const restore = (): void =>
@@ -389,6 +401,21 @@ export function Workspace({
       : selected
         ? hydrateBuildState(selected)
         : INITIAL_BUILD_STATE;
+  const contextUsage = useMemo(() => {
+    const conversationChars = conversation.messages.reduce(
+      (sum, msg) => sum + msg.content.length,
+      0,
+    );
+    const revisionChars = (artifactState.files ?? []).reduce(
+      (sum, file) => sum + file.content.length,
+      0,
+    );
+    return {
+      conversationChars,
+      revisionChars,
+      messageCount: conversation.messages.length,
+    };
+  }, [conversation.messages, artifactState.files]);
   const liveUrl = selectedBuildId
     ? (publishedUrls[selectedBuildId] ?? selected?.deployedUrl ?? null)
     : null;
@@ -415,10 +442,30 @@ export function Workspace({
     if (disabled) return;
     setWorkspaceError(null);
     retryBase.current = build.id;
+    setRetryingFromBuildId(build.id);
     void execution.start({ retryBuildId: build.id }).finally(() => {
       retryBase.current = null;
     });
   };
+  useEffect(() => {
+    if (!retryingFromBuildId) return;
+    if (
+      execution.state.buildId &&
+      builds.some((build) => build.id === execution.state.buildId)
+    ) {
+      setRetryingFromBuildId(null);
+      return;
+    }
+    if (!execution.busy && execution.state.phase.name === "idle") {
+      setRetryingFromBuildId(null);
+    }
+  }, [
+    retryingFromBuildId,
+    execution.state.buildId,
+    execution.busy,
+    execution.state.phase.name,
+    builds,
+  ]);
   useEffect(() => {
     if (
       retryBase.current &&
@@ -516,6 +563,7 @@ export function Workspace({
           turns={conversation.turns}
           builds={builds}
           execution={execution.state}
+          retryingFromBuildId={retryingFromBuildId}
           disabled={disabled || skillsPending}
           onView={viewBuild}
           onRetryBuild={retryBuild}
@@ -538,12 +586,12 @@ export function Workspace({
               {execution.state.phase.error}
             </p>
           )}
-        {(conversation.error || workspaceError || pin.error) && (
+        {(conversation.error || workspaceError || pin.error || rename.error) && (
           <div
             role="alert"
             className="mt-4 space-y-2 rounded-md border border-[var(--color-border)] p-3 text-sm"
           >
-            <p>{conversation.error ?? workspaceError ?? pin.error}</p>
+            <p>{conversation.error ?? workspaceError ?? pin.error ?? rename.error}</p>
             {(conversation.error || workspaceError) && (
               <button
                 type="button"
@@ -562,15 +610,20 @@ export function Workspace({
                   : "Reconnect history"}
               </button>
             )}
-            {pin.error && !conversation.error && !workspaceError && (
-              <button
-                type="button"
-                onClick={pin.clearError}
-                className="text-xs underline"
-              >
-                Dismiss
-              </button>
-            )}
+            {(pin.error || rename.error) &&
+              !conversation.error &&
+              !workspaceError && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    pin.clearError();
+                    rename.clearError();
+                  }}
+                  className="text-xs underline"
+                >
+                  Dismiss
+                </button>
+              )}
             {conversation.invalidPending && (
               <button
                 type="button"
@@ -664,6 +717,7 @@ export function Workspace({
           readOnly={!canContribute}
           fixedModel={fixedModel}
           framework={project?.stack}
+          contextUsage={contextUsage}
           mode={mode}
           onModeChange={setMode}
           draft={draft ?? legacyDraft}
@@ -737,9 +791,85 @@ export function Workspace({
         </p>
       )}
       <div className="workspace-toolbar">
-        <span className="truncate text-sm font-semibold">
-          {project?.name ?? "…"}
-        </span>
+        {project && permissions?.manage && renamingTitle ? (
+          <form
+            className="workspace-title-form"
+            onSubmit={async (event) => {
+              event.preventDefault();
+              const saved = await rename.renameProject(project.id, titleDraft);
+              if (saved) setRenamingTitle(false);
+            }}
+          >
+            <input
+              type="text"
+              value={titleDraft}
+              maxLength={100}
+              autoFocus
+              aria-label="Project title"
+              disabled={rename.pendingId === project.id}
+              onChange={(event) => setTitleDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  event.preventDefault();
+                  rename.clearError();
+                  setRenamingTitle(false);
+                }
+              }}
+            />
+            <button
+              type="submit"
+              aria-label="Save project title"
+              title="Save"
+              disabled={rename.pendingId === project.id}
+            >
+              <CheckIcon size={13} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              aria-label="Cancel rename"
+              title="Cancel"
+              disabled={rename.pendingId === project.id}
+              onClick={() => {
+                rename.clearError();
+                setRenamingTitle(false);
+              }}
+            >
+              <XIcon size={13} aria-hidden="true" />
+            </button>
+          </form>
+        ) : project && permissions?.manage ? (
+          <span className="workspace-title-group">
+            <button
+              type="button"
+              className="workspace-title-button truncate text-sm font-semibold"
+              title="Click to rename project"
+              onClick={() => {
+                rename.clearError();
+                setTitleDraft(project.name);
+                setRenamingTitle(true);
+              }}
+            >
+              {project.name}
+            </button>
+            <button
+              type="button"
+              className="workspace-title-edit"
+              aria-label="Rename project"
+              title="Rename project"
+              onClick={() => {
+                rename.clearError();
+                setTitleDraft(project.name);
+                setRenamingTitle(true);
+              }}
+            >
+              <PencilIcon size={13} aria-hidden="true" />
+            </button>
+          </span>
+        ) : (
+          <span className="truncate text-sm font-semibold">
+            {project?.name ?? "…"}
+          </span>
+        )}
         <DropdownMenu>
           <DropdownMenuTrigger
             aria-label="Revision history"

@@ -116,8 +116,9 @@ export function ProviderConnectionCard({
               {connection.label}
             </h3>
             <p className="text-xs text-[var(--color-text-3)]">
-              {connection.kind === "local" ? "Local" : "Hosted"} ·{" "}
-              {connection.tokenConfigured ? "Token saved" : "No token"}
+              {connection.protocol === "local-cli"
+                ? "Local CLI · Host login"
+                : `${connection.kind === "local" ? "Local" : "Hosted"} · ${connection.tokenConfigured ? "Token saved" : "No token"}`}
             </p>
           </div>
         </div>
@@ -233,7 +234,11 @@ export function ProviderConnectionTableRow({
         </div>
       </td>
       <td className="whitespace-nowrap text-xs text-[var(--color-text-2)]">
-        {connection.kind === "local" ? "Local" : "Hosted"}
+        {connection.protocol === "local-cli"
+          ? "Local CLI"
+          : connection.kind === "local"
+            ? "Local"
+            : "Hosted"}
       </td>
       <td>
         <span

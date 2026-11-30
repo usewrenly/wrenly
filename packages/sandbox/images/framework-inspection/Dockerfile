@@ -15,6 +15,7 @@ FROM boost AS laravel
 COPY --from=tools /src/node_modules/@modelcontextprotocol/sdk/LICENSE /wrenly/licenses/mcp-sdk.txt
 COPY --from=tools /worker.mjs /wrenly/worker.mjs
 COPY packages/sandbox/images/framework-inspection/boost-launcher.php /wrenly/boost-launcher.php
+RUN chmod -R a+rX /wrenly
 LABEL org.wrenly.framework-inspection="1" org.wrenly.framework="laravel" org.wrenly.upstream="9cd5e7d81300b5dee4c8b1619ec4b36f4a6367fd"
 WORKDIR /app
 USER 1000:1000
@@ -25,6 +26,7 @@ RUN apk add --no-cache chromium=158.0.8127.36-r0
 COPY --from=alpine-bun /usr/local/bin/bun /usr/local/bin/bun
 COPY --from=tools /src/node_modules /wrenly/tools/node_modules
 COPY --from=tools /worker.mjs /wrenly/worker.mjs
+RUN chmod -R a+rX /wrenly
 LABEL org.wrenly.framework-inspection="1" org.wrenly.framework="nextjs" org.wrenly.upstream="95794e09857b87d7e6fb3f8caf9a2ee591e3e10f"
 WORKDIR /app
 USER 1000:1000

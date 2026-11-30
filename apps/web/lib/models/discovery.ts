@@ -14,6 +14,12 @@ export interface ModelOption {
   kind: ModelKind
   provider: string
   supportsImages?: boolean
+  contextWindow?: number
+  maxOutputTokens?: number
+  supportsReasoning?: boolean
+  reasoningEfforts?: string[]
+  defaultReasoningEffort?: string
+  supportsFastTier?: boolean
 }
 
 export interface ProviderStatus {
@@ -46,6 +52,12 @@ const modelsResponseSchema = z.object({
   models: z.array(z.object({
     id: z.string(), label: z.string(), kind: modelKindSchema, provider: z.string(),
     supportsImages: z.boolean().optional(),
+    contextWindow: z.number().int().positive().optional(),
+    maxOutputTokens: z.number().int().positive().optional(),
+    supportsReasoning: z.boolean().optional(),
+    reasoningEfforts: z.array(z.string()).optional(),
+    defaultReasoningEffort: z.string().optional(),
+    supportsFastTier: z.boolean().optional(),
   })),
   envDefault: z.string(),
   defaultProvider: z.string().nullable().optional(),

@@ -11,8 +11,19 @@ import { skillGuidanceMessage, SKILL_AUTHORITY, type SkillGuidance } from "@wren
 
 import OpenAI from 'openai'
 import { LARAVEL_SKELETON } from './skeleton'
-import { createInferenceFetch } from '@wrenly/inference'
-import { parseEditInput, parseEditCompletion, EditContractError, type EditOutput } from '@wrenly/inference'
+import {
+  classifyGenerationFailure,
+  createCliInferenceFetch,
+  createInferenceFetch,
+  EditContractError,
+  GENERATION_ERROR_MESSAGES,
+  GenerationContractError,
+  InferenceTransportError,
+  isLocalCliTool,
+  parseEditCompletion,
+  parseEditInput,
+  type EditOutput,
+} from '@wrenly/inference'
 import { EDIT_SYSTEM_PROMPT } from './edit-prompt'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -42,15 +53,54 @@ export type AgentOutput = {
 const inferenceBaseUrl = process.env.WRENLY_MODEL_BASE_URL ?? 'http://localhost:11434/v1'
 const inferenceScope = process.env.WRENLY_MODEL_NETWORK_SCOPE
 if (inferenceScope !== undefined && inferenceScope !== 'local' && inferenceScope !== 'cloud') throw new Error('WRENLY_MODEL_NETWORK_SCOPE must be local or cloud.')
+const inferenceTimeoutMs = Number(process.env.WRENLY_MODEL_TIMEOUT_SECONDS ?? '300') * 1000
+const inferenceProtocol = process.env.WRENLY_MODEL_PROTOCOL
+const cliTool = process.env.WRENLY_MODEL_CLI_TOOL
+if (inferenceProtocol === 'local-cli' && !isLocalCliTool(cliTool)) {
+  throw new Error('WRENLY_MODEL_CLI_TOOL must name an allowlisted local CLI tool.')
+}
 const client = new OpenAI({
   maxRetries: 0,
-  fetch: createInferenceFetch({ baseUrl: inferenceBaseUrl, timeoutMs: Number(process.env.WRENLY_MODEL_TIMEOUT_SECONDS ?? '180') * 1000, kind: inferenceScope ?? (new URL(inferenceBaseUrl).protocol === 'http:' ? 'local' : 'cloud') }),
+  fetch:
+    inferenceProtocol === 'local-cli' && isLocalCliTool(cliTool)
+      ? createCliInferenceFetch({ tool: cliTool, timeoutMs: inferenceTimeoutMs })
+      : createInferenceFetch({ baseUrl: inferenceBaseUrl, timeoutMs: inferenceTimeoutMs, kind: inferenceScope ?? (new URL(inferenceBaseUrl).protocol === 'http:' ? 'local' : 'cloud') }),
   baseURL: process.env.WRENLY_MODEL_BASE_URL ?? 'http://localhost:11434/v1',
   apiKey: process.env.WRENLY_MODEL_API_KEY ?? 'ollama',
 })
 
 const MODEL = process.env.WRENLY_MODEL_NAME ?? 'qwen2.5-coder:14b'
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+// Reasoning models and providers such as Groq default to 2,048 completion tokens
+// when omitted, exhausting the budget in reasoning before emitting app source.
+const DEFAULT_GENERATION_MAX_COMPLETION_TOKENS = 16384
+
+function resolveMaxOutputTokens(): number {
+  const raw = Number(process.env.WRENLY_MODEL_MAX_OUTPUT_TOKENS)
+  if (Number.isInteger(raw) && raw >= 1024 && raw <= 65536) return raw
+  return DEFAULT_GENERATION_MAX_COMPLETION_TOKENS
+}
+
+function buildCompletionParams(
+  base: OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming,
+): OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming {
+  const params: OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming = {
+    ...base,
+    max_completion_tokens: resolveMaxOutputTokens(),
+  }
+  const effort = process.env.WRENLY_MODEL_REASONING_EFFORT?.trim()
+  if (
+    effort === 'low' ||
+    effort === 'medium' ||
+    effort === 'high' ||
+    effort === 'xhigh'
+  ) {
+    params.reasoning_effort = effort
+  }
+  const tier = process.env.WRENLY_MODEL_SERVICE_TIER?.trim()
+  if (tier === 'fast') params.service_tier = tier
+  return params
+}
 
 // ─── System prompt ────────────────────────────────────────────────────────────
 // Laravel-specific instructions. The LLM must generate PHP, not JavaScript.
@@ -88,6 +138,7 @@ offline build script that emits the stylesheet actually linked by Blade. Never s
 raw @tailwind, @apply or @import "tailwindcss" source as the final public stylesheet.
 Optional asset compilation uses package.json with a build script; Wrenly installs with
 scripts disabled and compiles offline. All referenced source must be included.
+Default skeleton files are provided below and merged automatically by Wrenly; omit unchanged default skeleton files and emit ONLY files you create or modify so responses stay fast and focused.
 UTF-8 text is allowed. Never return ellipses, placeholders or generated shell commands.`
 
 // ─── User message builder ─────────────────────────────────────────────────────
@@ -128,8 +179,9 @@ function parseFileTree(response: string): FileTree {
   const end = cleaned.lastIndexOf(']')
 
   if (start === -1 || end === -1 || end < start) {
-    throw new Error(
-      `LLM response contains no JSON array. Preview: ${cleaned.slice(0, 200)}`
+    throw new GenerationContractError(
+      'generation_invalid_json',
+      GENERATION_ERROR_MESSAGES.generation_invalid_json,
     )
   }
 
@@ -139,13 +191,18 @@ function parseFileTree(response: string): FileTree {
   try {
     parsed = JSON.parse(cleaned)
   } catch (err) {
-    throw new Error(
-      `LLM response is not valid JSON: ${err instanceof Error ? err.message : String(err)}`
+    throw new GenerationContractError(
+      'generation_invalid_json',
+      GENERATION_ERROR_MESSAGES.generation_invalid_json,
+      { cause: err },
     )
   }
 
   if (!Array.isArray(parsed)) {
-    throw new Error('LLM response parsed but is not an array')
+    throw new GenerationContractError(
+      'generation_invalid_output',
+      GENERATION_ERROR_MESSAGES.generation_invalid_output,
+    )
   }
 
   const files: FileTree = []
@@ -156,7 +213,10 @@ function parseFileTree(response: string): FileTree {
       typeof (item as Record<string, unknown>).path !== 'string' ||
       typeof (item as Record<string, unknown>).content !== 'string'
     ) {
-      throw new Error(`Invalid file entry: ${JSON.stringify(item)}`)
+      throw new GenerationContractError(
+        'generation_invalid_output',
+        GENERATION_ERROR_MESSAGES.generation_invalid_output,
+      )
     }
     const entry = item as { path: string; content: string }
     files.push({ path: entry.path, content: entry.content })
@@ -248,22 +308,40 @@ export function repairJsonFiles(files: FileTree): FileTree {
 export async function generateApp(value: unknown): Promise<AgentOutput> {
   const input = parseEditInput({ ...(typeof value === 'object' && value !== null ? value : {}), version: 1, files: [{ path: 'input', content: '' }] })
   try {
-    const response = await client.chat.completions.create({
-      model: MODEL, temperature: 0.1,
-      messages: [{ role: 'system', content: SYSTEM_PROMPT + '\n' + SKILL_AUTHORITY + '\nAvailable default skeleton (override explicitly only when needed):\n' + JSON.stringify(LARAVEL_SKELETON) }, ...(skillGuidanceMessage(input.skills_v1) ? [{ role: 'user' as const, content: skillGuidanceMessage(input.skills_v1) }] : []), { role: 'user', content: attachmentPromptContent(buildUserMessage(input), input.attachments_v1) }],
-    })
+    const response = await client.chat.completions.create(
+      buildCompletionParams({
+        model: MODEL, temperature: 0.1,
+        messages: [{ role: 'system', content: SYSTEM_PROMPT + '\n' + SKILL_AUTHORITY + '\nAvailable default skeleton (override explicitly only when needed):\n' + JSON.stringify(LARAVEL_SKELETON) }, ...(skillGuidanceMessage(input.skills_v1) ? [{ role: 'user' as const, content: skillGuidanceMessage(input.skills_v1) }] : []), { role: 'user', content: attachmentPromptContent(buildUserMessage(input), input.attachments_v1) }],
+      }),
+    )
     const choice = response.choices[0]
+    if (choice?.finish_reason === 'length')
+      throw new GenerationContractError(
+        'generation_response_truncated',
+        GENERATION_ERROR_MESSAGES.generation_response_truncated,
+      )
     if (choice?.finish_reason !== 'stop' || choice.message.refusal || !choice.message.content)
-      throw new Error('Laravel generation did not return a complete response.')
+      throw new GenerationContractError(
+        'generation_response_unfinished',
+        GENERATION_ERROR_MESSAGES.generation_response_unfinished,
+      )
     if (Buffer.byteLength(choice.message.content) > MAX_RESPONSE_BYTES)
-      throw new Error('Laravel source response exceeds the artifact budget.')
+      throw new GenerationContractError(
+        'generation_invalid_output',
+        GENERATION_ERROR_MESSAGES.generation_invalid_output,
+      )
     const generated = repairJsonFiles(parseFileTree(choice.message.content))
     const paths = new Set(generated.map(file => file.path))
-    if (paths.size !== generated.length) throw new Error('Duplicate generated source paths.')
+    if (paths.size !== generated.length)
+      throw new GenerationContractError(
+        'generation_invalid_output',
+        GENERATION_ERROR_MESSAGES.generation_invalid_output,
+      )
     return { files: [...LARAVEL_SKELETON.filter(file => !paths.has(file.path)), ...generated],
       build_command: 'php artisan view:cache', start_command: 'frankenphp run --config /wrenly/Caddyfile' }
-  } catch {
-    throw new Error('Laravel generation failed. Check the selected model and complete source response.')
+  } catch (error) {
+    const code = classifyGenerationFailure(error)
+    throw new GenerationContractError(code, GENERATION_ERROR_MESSAGES[code])
   }
 }
 
@@ -279,13 +357,23 @@ export async function editApp(value: unknown): Promise<EditOutput> {
   if (typeof framework !== 'string' || !supportsImportedVersion('laravel', framework))
     throw new EditContractError('invalid_edit_input', 'Laravel editing requires an existing Laravel 12 or 13 revision; preserve its declared version.')
   try {
-    const response = await client.chat.completions.create({ model: MODEL, temperature: 0.1,
-      response_format: { type: 'json_object' },
-      messages: [{ role: 'system', content: EDIT_SYSTEM_PROMPT + '\n' + SKILL_AUTHORITY }, { role: 'user', content: attachmentPromptContent(JSON.stringify({ ...input, attachments_v1: undefined }), input.attachments_v1) }],
-    })
+    const response = await client.chat.completions.create(
+      buildCompletionParams({
+        model: MODEL, temperature: 0.1,
+        response_format: { type: 'json_object' },
+        messages: [{ role: 'system', content: EDIT_SYSTEM_PROMPT + '\n' + SKILL_AUTHORITY }, { role: 'user', content: attachmentPromptContent(JSON.stringify({ ...input, attachments_v1: undefined }), input.attachments_v1) }],
+      }),
+    )
     return parseEditCompletion(response.choices[0])
   } catch (error) {
     if (error instanceof EditContractError) throw error
+    if (
+      error instanceof InferenceTransportError ||
+      (typeof error === 'object' && error !== null && 'status' in error && typeof error.status === 'number')
+    ) {
+      const code = classifyGenerationFailure(error)
+      throw new GenerationContractError(code, GENERATION_ERROR_MESSAGES[code])
+    }
     throw new EditContractError('edit_model_error', 'Laravel editing model request failed.')
   }
 }

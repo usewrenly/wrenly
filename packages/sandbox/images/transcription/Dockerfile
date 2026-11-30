@@ -16,6 +16,7 @@ COPY --from=builder /src/build/bin/whisper-cli /usr/local/bin/whisper-cli
 COPY --from=builder /src/LICENSE /wrenly/WHISPER_LICENSE
 COPY packages/audio/src /wrenly/audio
 COPY packages/sandbox/images/transcription/transcribe.ts /wrenly/transcribe.ts
+RUN chmod -R a+rX /wrenly
 LABEL org.wrenly.transcription.version="1" \
       org.wrenly.transcription.whisper-revision="d1be6fde11ac6e0407606b4e42fe72d34add8037"
 USER 1000:1000

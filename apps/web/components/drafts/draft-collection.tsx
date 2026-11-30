@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { FilePenLineIcon, PlusIcon } from "lucide-react";
+import { PlusIcon } from "lucide-react";
 import {
   draftRequest,
   DraftRequestError,
@@ -136,25 +136,80 @@ export function DraftCollection(): React.JSX.Element {
         <>
           <div className="draft-collection">
             {query.data.drafts.length ? (
-              query.data.drafts.map((draft) => (
-                <Link
-                  className="draft-card"
-                  key={draft.id}
-                  href={`/projects/drafts/${draft.id}`}
-                >
-                  <FilePenLineIcon size={19} aria-hidden="true" />
-                  <h2>{draft.title}</h2>
-                  <p>
-                    {draft.archivedAt
-                      ? "Archived"
-                      : draft.accessMode === "private"
-                        ? "Private"
-                        : "Shared"}{" "}
-                    · {draft.owned ? "Your draft" : "Shared with you"} ·{" "}
-                    {relativeTime(draft.updatedAt)}
-                  </p>
-                </Link>
-              ))
+              query.data.drafts.map((draft) => {
+                const accessTag = draft.archivedAt
+                  ? "archived"
+                  : draft.accessMode === "private"
+                    ? "private"
+                    : "shared";
+                const ownerTag = draft.owned ? "yours" : "shared with you";
+                return (
+                  <Link
+                    className="draft-card"
+                    key={draft.id}
+                    data-archived={draft.archivedAt ? "true" : "false"}
+                    href={`/projects/drafts/${draft.id}`}
+                  >
+                    <div className="draft-card-top">
+                      <span className="draft-card-meta">
+                        draft · {accessTag} · {ownerTag}
+                      </span>
+                      <div className="draft-card-body">
+                        <h2>{draft.title}</h2>
+                        <p className="draft-card-status">
+                          <strong>
+                            {draft.archivedAt
+                              ? "Draft is archived"
+                              : "Draft is resting"}
+                          </strong>{" "}
+                          <span>updated {relativeTime(draft.updatedAt)}</span>
+                        </p>
+                      </div>
+                    </div>
+                    <div className="draft-card-tray" aria-hidden="true">
+                      <span className="draft-card-cue">
+                        {draft.archivedAt
+                          ? "click to review draft"
+                          : "click to wake draft"}
+                      </span>
+                      <span className="draft-card-orb" />
+                      <svg
+                        className="draft-card-motif"
+                        viewBox="0 0 180 78"
+                        fill="none"
+                      >
+                        <path
+                          d="M52 58 L66 55 M74 53 L88 50"
+                          stroke="currentColor"
+                          strokeWidth="3.2"
+                          strokeLinecap="round"
+                        />
+                        <path
+                          d="M112 28 H128 L112 46 H128"
+                          stroke="currentColor"
+                          strokeWidth="3"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                        <path
+                          d="M136 16 H145 L136 27 H145"
+                          stroke="currentColor"
+                          strokeWidth="2.4"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                        <path
+                          d="M123 11 H129 L123 18 H129"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                    </div>
+                  </Link>
+                );
+              })
             ) : (
               <p className="home-empty">Your next idea starts with a draft.</p>
             )}
