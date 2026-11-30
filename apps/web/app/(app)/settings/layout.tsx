@@ -9,6 +9,8 @@ import {
   PaletteIcon,
   CpuIcon,
   PlugIcon,
+  DatabaseIcon,
+  SlidersHorizontalIcon,
   UsersIcon,
 } from "lucide-react";
 import { useSetupSummary } from "@/lib/onboarding/setup-summary";
@@ -53,10 +55,10 @@ export default function SettingsLayout({
                   path === "/settings/providers" ? "page" : undefined
                 }
               >
-                <PlugIcon size={15} aria-hidden="true" />
+                <SlidersHorizontalIcon size={15} aria-hidden="true" />
                 Providers
               </Link>
-              <Link href="/settings/databases" aria-current={path === "/settings/databases" ? "page" : undefined}><PlugIcon size={15} aria-hidden="true" />Database capacity</Link>
+              <Link href="/settings/databases" aria-current={path === "/settings/databases" ? "page" : undefined}><DatabaseIcon size={15} aria-hidden="true" />Database capacity</Link>
               <Link
                 href="/settings/access"
                 aria-current={path === "/settings/access" ? "page" : undefined}

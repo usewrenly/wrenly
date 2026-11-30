@@ -82,14 +82,13 @@ export function ReviewDatabaseInChat({
     }
   };
   return (
-    <div className="mb-5 flex flex-wrap items-center gap-3 rounded-xl border p-4">
+    <div className="flex flex-wrap items-center gap-3 rounded-xl bg-muted/30 p-4">
       <div className="mr-auto">
         <p className="text-sm font-medium">
-          Continue database setup in the conversation
+          Review in conversation
         </p>
         <p className="text-xs text-muted-foreground">
-          Review this successful revision without changing an earlier failed
-          request.
+          Create a migration review card for this saved revision. Applying changes requires your approval.
         </p>
       </div>
       <Button
