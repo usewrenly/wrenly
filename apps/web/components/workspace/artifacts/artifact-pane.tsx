@@ -471,6 +471,7 @@ export function ArtifactPane({
                         !canPublish ||
                         !publishing.state.enabled ||
                         publishing.state.loading ||
+                        publishing.state.submitting ||
                         Boolean(
                           publishing.state.deployment &&
                           !["success", "failed", "cancelled"].includes(
@@ -480,13 +481,24 @@ export function ArtifactPane({
                       }
                       className="workspace-publish-action disabled:opacity-50"
                     >
-                      {canPublish
+                      {publishing.state.submitting
+                        ? "Submitting publication…"
+                        : publishing.state.deployment?.status === "interrupted"
+                          ? "Publishing needs recovery"
+                          : publishing.state.deployment && ["queued", "preparing", "deploying", "verifying"].includes(publishing.state.deployment.status)
+                            ? `Publishing · ${publishing.state.deployment.status}`
+                            : canPublish
                         ? "Publish this revision"
                         : "Publishing is managed by the project owner"}
                     </button>
                   )}
               </div>
             </div>
+            {publishing.state.error && (
+              <p role="alert" className="mx-4 my-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+                {publishing.state.error}
+              </p>
+            )}
             {local.state.url &&
             local.state.preview &&
             local.state.preview.buildId === state.buildId &&
