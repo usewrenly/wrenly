@@ -510,7 +510,10 @@ export function renderHelp(decorated: boolean): string {
     entry("help", "Display this command reference"),
     "",
     heading("SETUP"),
-    entry("--directory <path>", "Absolute installation folder (default: <cwd>/wrenly)"),
+    entry(
+      "--directory <path>",
+      "Absolute installation folder (auto-detects current folder, or ~/wrenly)",
+    ),
     entry("--web-port <port>", "Browser port (default: 3000)"),
     entry("--api-port <port>", "API port (default: 3002)"),
     entry("--database-port <port>", "PostgreSQL port (default: 65433)"),

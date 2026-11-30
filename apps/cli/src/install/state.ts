@@ -1,6 +1,6 @@
 /** Durable local installation identity contains receipts, never passwords or one-time setup proofs. */
 import { z } from "zod";
-import { constants } from "node:fs";
+import { constants, existsSync } from "node:fs";
 import { open, lstat, rename, rm } from "node:fs/promises";
 import { join, dirname, parse } from "node:path";
 const MAX_PRIVATE_FILE_BYTES = 64 * 1024;
@@ -31,6 +31,14 @@ export const InstallationState = z
 export type State = z.infer<typeof InstallationState>;
 export function statePath(directory: string): string {
   return join(directory, ".wrenly", "install.json");
+}
+
+/** Auto-detects an existing installation in cwd (or cwd/wrenly) before falling back to ~/wrenly. */
+export function resolveDefaultDirectory(cwd: string, home: string): string {
+  if (existsSync(statePath(cwd))) return cwd;
+  const nested = join(cwd, "wrenly");
+  if (existsSync(statePath(nested))) return nested;
+  return join(home, "wrenly");
 }
 /** Reject symlink ancestors before using an installation path; Unix control sockets also have a short path limit. */
 export async function verifyDirectoryPath(directory: string): Promise<void> {
