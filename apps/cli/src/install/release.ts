@@ -1,14 +1,14 @@
 /** The CLI pins reviewed source bytes; a GitHub checksum is integrity evidence, not a signature. */
 import { createHash } from "node:crypto";
 // Updated alongside PINNED_RELEASE on each published CLI release.
-export const CLI_VERSION = "0.1.0-beta.6";
+export const CLI_VERSION = "0.1.0-beta.7";
 export interface Release {
   revision: string;
   sha256: string;
 }
 export const PINNED_RELEASE: Readonly<Release> = Object.freeze({
-  revision: "0ca419a989b17e4affaa925e1e78b35aa0d38543",
-  sha256: "37681b163b0cfdf4b49b06793ae65fce210a2268fe827d99c3030d50d91ffe60",
+  revision: "db9d0f4440c85cdc04bbd237f621d91a127a5518",
+  sha256: "ab814c9f63c2a7147b1659d71bc856b12b569c521f757d9ba8f6abb8a7ed4c60",
 });
 export const MAX_ARCHIVE_BYTES = 128 * 1024 * 1024;
 const DOWNLOAD_TIMEOUT_MS = 120_000;

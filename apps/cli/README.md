@@ -127,7 +127,7 @@ archive alone is not a backup of accounts or projects.
 
 ## Release integrity and scope
 
-This CLI pins public commit `0ca419a989b17e4affaa925e1e78b35aa0d38543` and checks the
+This CLI pins public commit `db9d0f4440c85cdc04bbd237f621d91a127a5518` and checks the
 archive's SHA-256 before extracting or executing source. It rejects links, unsafe paths,
 collisions and oversized archives. `--archive /absolute/source.tgz` accepts only those
 same pinned bytes; it does not allow arbitrary code or a moving branch. The checksum
