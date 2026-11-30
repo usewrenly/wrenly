@@ -79,7 +79,7 @@ function BuildActivity({
 }: {
   outcome?: string;
   chain: BuildChainEntry<WorkspaceBuild>[];
-  onView: (buildId: string) => void;
+  onView: (buildId: string, tab?: "preview" | "code" | "logs" | "database") => void;
   onRetry?: (build: WorkspaceBuild) => void;
 }): React.JSX.Element | null {
   const [selectedIndex, setSelectedIndex] = useState(
@@ -100,6 +100,20 @@ function BuildActivity({
       ? (build?.status ?? "pending")
       : phase.name;
   const terminal = status === "success" || status === "failed";
+  const errorMessage =
+    phase && "error" in phase
+      ? phase.error
+      : (build?.errorMessage ?? undefined);
+  const hasLogs = Boolean(state?.logs.length || build?.buildLog);
+  const targetTab: "preview" | "code" | "logs" | "database" = !terminal
+    ? "logs"
+    : status === "success"
+      ? "preview"
+      : errorMessage && /database|recovery/i.test(errorMessage)
+        ? "database"
+        : hasLogs
+          ? "logs"
+          : "code";
   const isLatest = safeIndex === chain.length - 1;
   const effectiveOutcome = isLatest ? (outcome ?? build?.outcome) : build?.outcome;
   return (
@@ -119,11 +133,7 @@ function BuildActivity({
           phase && "attempt" in phase ? phase.attempt : build?.attemptCount
         }
         fileCount={state?.files?.length ?? build?.files?.length}
-        error={
-          phase && "error" in phase
-            ? phase.error
-            : (build?.errorMessage ?? undefined)
-        }
+        error={errorMessage}
         errorTitle={
           phase?.name === "failed" && phase.outcomeUnknown
             ? "Build outcome unconfirmed"
@@ -151,7 +161,7 @@ function BuildActivity({
       />
       <button
         type="button"
-        onClick={() => onView(id)}
+        onClick={() => onView(id, targetTab)}
         className="text-xs underline"
       >
         {phase?.name === "failed" && phase.outcomeUnknown
@@ -199,7 +209,7 @@ function TurnGroupSection({
   viewerName?: string;
   viewerId?: string;
   disabled: boolean;
-  onView: (id: string) => void;
+  onView: (id: string, tab?: "preview" | "code" | "logs" | "database") => void;
   onRetryBuild: (build: WorkspaceBuild) => void;
   onRetryResponse: (turn: ConversationTurn) => void;
   onRevise?: (message: ConversationMessage) => void;
@@ -361,7 +371,7 @@ export function ConversationTimeline({
   execution: BuildStreamState;
   retryingFromBuildId?: string | null;
   disabled: boolean;
-  onView: (id: string) => void;
+  onView: (id: string, tab?: "preview" | "code" | "logs" | "database") => void;
   onRetryBuild: (build: WorkspaceBuild) => void;
   onRetryResponse: (turn: ConversationTurn) => void;
   onRevise?: (message: ConversationMessage) => void;
