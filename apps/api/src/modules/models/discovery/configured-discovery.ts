@@ -139,7 +139,10 @@ export async function discoverConfiguredModels(
           label: provider.label,
           kind: provider.kind,
           protocol: provider.id === "ollama" ? "ollama" : "openai-compatible",
-          catalogProviderId: provider.id === "openai" || provider.id === "groq" ? provider.id : null,
+          catalogProviderId:
+            provider.id === "openai" || provider.id === "groq"
+              ? provider.id
+              : null,
           displayUrl: safeDisplayUrl(provider.displayUrl),
           imageModelIds: new Set<string>(),
         })),
@@ -188,14 +191,35 @@ export async function discoverConfiguredModels(
               reachable: cliResult.state === "ready",
               hint: cliResult.error?.message ?? null,
             });
+            const cliDetailById = new Map(
+              (cliResult.modelDetails ?? []).map((detail) => [detail.id, detail]),
+            );
             models.push(
-              ...cliResult.models.map((id) => ({
-                id,
-                label: id,
-                kind: entry.kind,
-                provider: entry.id,
-                supportsImages: entry.imageModelIds.has(id),
-              })),
+              ...cliResult.models.map((id) => {
+                const detail = cliDetailById.get(id);
+                return {
+                  id,
+                  label: id,
+                  kind: entry.kind,
+                  provider: entry.id,
+                  supportsImages: entry.imageModelIds.has(id),
+                  ...(detail?.contextWindow !== undefined
+                    ? { contextWindow: detail.contextWindow }
+                    : {}),
+                  ...(detail?.supportsReasoning !== undefined
+                    ? { supportsReasoning: detail.supportsReasoning }
+                    : {}),
+                  ...(detail?.reasoningEfforts?.length
+                    ? { reasoningEfforts: detail.reasoningEfforts }
+                    : {}),
+                  ...(detail?.defaultReasoningEffort
+                    ? { defaultReasoningEffort: detail.defaultReasoningEffort }
+                    : {}),
+                  ...(detail?.supportsFastTier !== undefined
+                    ? { supportsFastTier: detail.supportsFastTier }
+                    : {}),
+                };
+              }),
             );
             continue;
           }

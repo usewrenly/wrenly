@@ -310,7 +310,8 @@ export async function generateApp(value: unknown): Promise<AgentOutput> {
   try {
     const response = await client.chat.completions.create(
       buildCompletionParams({
-        model: MODEL, temperature: 0.1,
+        model: MODEL,
+        temperature: 0.1,
         messages: [{ role: 'system', content: SYSTEM_PROMPT + '\n' + SKILL_AUTHORITY + '\nAvailable default skeleton (override explicitly only when needed):\n' + JSON.stringify(LARAVEL_SKELETON) }, ...(skillGuidanceMessage(input.skills_v1) ? [{ role: 'user' as const, content: skillGuidanceMessage(input.skills_v1) }] : []), { role: 'user', content: attachmentPromptContent(buildUserMessage(input), input.attachments_v1) }],
       }),
     )
@@ -359,7 +360,8 @@ export async function editApp(value: unknown): Promise<EditOutput> {
   try {
     const response = await client.chat.completions.create(
       buildCompletionParams({
-        model: MODEL, temperature: 0.1,
+        model: MODEL,
+        temperature: 0.1,
         response_format: { type: 'json_object' },
         messages: [{ role: 'system', content: EDIT_SYSTEM_PROMPT + '\n' + SKILL_AUTHORITY }, { role: 'user', content: attachmentPromptContent(JSON.stringify({ ...input, attachments_v1: undefined }), input.attachments_v1) }],
       }),

@@ -249,7 +249,8 @@ export async function generateApp(value: unknown): Promise<AgentOutput> {
     const guidance = skillGuidanceMessage(input.skills_v1)
     const response = await client.chat.completions.create(
       buildCompletionParams({
-        model: MODEL, temperature: 0.1,
+        model: MODEL,
+        temperature: 0.1,
         messages: [
           { role: 'system', content: SYSTEM_PROMPT + '\n' + SKILL_AUTHORITY },
           ...(guidance ? [{ role: 'user' as const, content: guidance }] : []),
@@ -286,7 +287,9 @@ export async function editApp(value: unknown): Promise<EditOutput> {
   try {
     const response = await client.chat.completions.create(
       buildCompletionParams({
-        model: MODEL, temperature: 0.1, response_format: { type: 'json_object' },
+        model: MODEL,
+        temperature: 0.1,
+        response_format: { type: 'json_object' },
         messages: [{ role: 'system', content: EDIT_SYSTEM_PROMPT + '\n' + SKILL_AUTHORITY }, { role: 'user', content: attachmentPromptContent(JSON.stringify({ ...input, attachments_v1: undefined }), input.attachments_v1) }],
       }),
       { maxRetries: 0 },
