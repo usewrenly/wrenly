@@ -37,6 +37,7 @@ import {
   type DatabaseSocketIdentity,
 } from "../src/databases/database-socket";
 import {
+  retireManagedDatabase,
   createManagedDatabase,
   inspectManagedDatabase,
   setManagedDatabaseRunning,
@@ -179,6 +180,22 @@ async function query(
 }
 
 integration("managed PostgreSQL runtime", () => {
+  test("reviewed retirement refuses a running database and acknowledges only verified removal", async () => {
+    const input = fixture(), events: string[] = [];
+    const signal = AbortSignal.timeout(90000), ownership = fence(events);
+    try {
+      const identity = await createManagedDatabase({ ...input, fence: ownership, signal });
+      await expect(retireManagedDatabase(input.scope, identity, ownership, signal)).rejects.toThrow();
+      await setManagedDatabaseRunning(input.scope, identity, false, ownership, signal);
+      await retireManagedDatabase(input.scope, identity, ownership, signal);
+      expect(events).toContain("before:retire");
+      expect(events).toContain("after:retire");
+      await expect(docker.getContainer(identity.containerId).inspect()).rejects.toThrow();
+      await expect(docker.getVolume(identity.volumeName).inspect()).rejects.toThrow();
+      await expect(docker.getNetwork(identity.networkId).inspect()).rejects.toThrow();
+    } finally { await cleanup(input.scope); }
+  }, 100000);
+
   test("trusted Laravel watchdog bounds generated PHP after its caller disappears", async () => {
     const directory = await mkdtemp(join(tmpdir(), "wrenly-migration-watchdog-test-"));
     const name = `wrenly-migration-watchdog-test-${crypto.randomUUID()}`;

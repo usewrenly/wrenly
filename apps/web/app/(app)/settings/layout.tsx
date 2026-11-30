@@ -56,6 +56,7 @@ export default function SettingsLayout({
                 <PlugIcon size={15} aria-hidden="true" />
                 Providers
               </Link>
+              <Link href="/settings/databases" aria-current={path === "/settings/databases" ? "page" : undefined}><PlugIcon size={15} aria-hidden="true" />Database capacity</Link>
               <Link
                 href="/settings/access"
                 aria-current={path === "/settings/access" ? "page" : undefined}

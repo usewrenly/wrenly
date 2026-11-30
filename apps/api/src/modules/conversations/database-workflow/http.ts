@@ -1,3 +1,4 @@
+import { createRevisionDatabaseReview } from "./revision-review";
 /** Narrow owner approval boundary; HTTP reads never advance a workflow. */
 import { z } from "zod";
 import type { db } from "@wrenly/db";
@@ -10,6 +11,7 @@ const HEADERS = {
   "X-Content-Type-Options": "nosniff",
 };
 export interface DatabaseWorkflowHandlers {
+  review: (request: Request, projectId: string) => Promise<Response>;
   read: (request: Request, projectId: string) => Promise<Response>;
   approve: (
     request: Request,
@@ -27,6 +29,7 @@ export function createDatabaseWorkflowHandlers(
     request: Request,
     projectId: string,
     id?: string,
+    revisionReview = false,
   ): Promise<Response> => {
     try {
       const actor = await userId(request.headers);
@@ -44,12 +47,12 @@ export function createDatabaseWorkflowHandlers(
           { error: "Choose a saved project and proposal." },
           { status: 400, headers: HEADERS },
         );
-      if (request.method !== (id ? "POST" : "GET"))
+      if (request.method !== (id || revisionReview ? "POST" : "GET"))
         return Response.json(
           { error: "Unsupported method." },
           { status: 405, headers: HEADERS },
         );
-      if (id) {
+      if (id || revisionReview) {
         if (request.headers.get("origin") !== new URL(webUrl).origin)
           return Response.json(
             { error: "Use this instance to approve database work." },
@@ -61,7 +64,8 @@ export function createDatabaseWorkflowHandlers(
             { error: "Sign in again." },
             { status: 401, headers: HEADERS },
           );
-        await approveDatabaseWorkflow(database, projectId, actor, id, body);
+        if (revisionReview) await createRevisionDatabaseReview(database, projectId, actor, body);
+        else await approveDatabaseWorkflow(database, projectId, actor, id!, body);
       }
       const result = await readDatabaseWorkflows(database, projectId, actor);
       if ((await userId(request.headers)) !== actor)
@@ -94,6 +98,7 @@ export function createDatabaseWorkflowHandlers(
     }
   };
   return {
+    review: (request, project) => handle(request, project, undefined, true),
     read: (request, project) => handle(request, project),
     approve: (request, project, id) => handle(request, project, id),
   };

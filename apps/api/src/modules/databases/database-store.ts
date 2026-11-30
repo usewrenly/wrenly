@@ -1,3 +1,4 @@
+import { readDatabaseCapacityLimits } from "./capacity/limits";
 import { productionRuntimeMaintenanceAttempts } from "@wrenly/db";
 import { accessContext } from "../auth/access/access-context";
 import {
@@ -41,6 +42,7 @@ import {
   deploymentQueue,
   conversations,
   conversationTurns,
+  conversationDatabaseWorkflows,
   buildJobs,
   builds,
   previews,
@@ -63,9 +65,6 @@ import {
   decryptDatabaseSecret,
 } from "./database-secrets";
 const QUEUE_ID = 1;
-const MAX_PENDING = 8;
-const MAX_RETAINED_BACKUPS = 16;
-const MAX_MANAGED_RESOURCES = 8;
 export const DATABASE_LEASE_MS = 30_000;
 export interface DatabaseClaim {
   id: string;
@@ -162,7 +161,7 @@ export async function readDatabaseResources(
         updatedAt: appDatabases.updatedAt,
       })
       .from(appDatabases)
-      .where(eq(appDatabases.projectId, projectId));
+      .where(and(eq(appDatabases.projectId, projectId), isNull(appDatabases.retiredAt)));
     const operations = await database
       .select({
         id: appDatabaseOperations.id,
@@ -174,7 +173,7 @@ export async function readDatabaseResources(
         completedAt: appDatabaseOperations.completedAt,
       })
       .from(appDatabaseOperations)
-      .where(eq(appDatabaseOperations.projectId, projectId))
+      .where(and(eq(appDatabaseOperations.projectId, projectId), inArray(appDatabaseOperations.databaseId, resources.map(resource => resource.id))))
       .orderBy(desc(appDatabaseOperations.createdAt))
       .limit(DATABASE_STATUS_LIMITS.operations);
     const current = await readProjectCapabilities(database, projectId, actorId);
@@ -386,12 +385,13 @@ export async function admitDatabaseAction(
           409,
           "Finish or reconcile the existing database operation first.",
         );
+      const capacity = await readDatabaseCapacityLimits(transaction);
       const pending = await transaction
         .select({ id: appDatabaseOperations.id })
         .from(appDatabaseOperations)
         .where(inArray(appDatabaseOperations.status, [...LIVE]))
-        .limit(MAX_PENDING);
-      if (pending.length >= MAX_PENDING)
+        .limit(capacity.pending);
+      if (pending.length >= capacity.pending)
         throw new AppDatabaseError(
           429,
           "Database operation capacity is full. Finish existing work before trying again.",
@@ -407,6 +407,7 @@ export async function admitDatabaseAction(
           and(
             eq(appDatabases.projectId, projectId),
             eq(appDatabases.environment, input.environment),
+            isNull(appDatabases.retiredAt),
           ),
         )
         .for("update");
@@ -448,12 +449,12 @@ export async function admitDatabaseAction(
           const reserved = await transaction
             .select({ id: appDatabases.id })
             .from(appDatabases)
-            .where(eq(appDatabases.provider, "local"))
-            .limit(MAX_MANAGED_RESOURCES);
-          if (reserved.length >= MAX_MANAGED_RESOURCES)
+            .where(and(eq(appDatabases.provider, "local"), isNull(appDatabases.retiredAt)))
+            .limit(capacity.resources);
+          if (reserved.length >= capacity.resources)
             throw new AppDatabaseError(
               429,
-              `This instance has reached its ${MAX_MANAGED_RESOURCES}-database Development limit. Stopped databases and archived projects still retain their data and count toward this limit. No database was created. Review capacity with the instance owner; stopping or archiving does not free storage.`,
+              `This instance has reached its ${capacity.resources}-database Development limit. Stopped databases and archived projects still retain their data and count toward this limit. No database was created. Review capacity with the instance owner; stopping or archiving does not free storage.`,
               "DATABASE_RESOURCE_LIMIT",
             );
           const resourceId = crypto.randomUUID();
@@ -479,6 +480,12 @@ export async function admitDatabaseAction(
             409,
             "The database changed. Reload before reviewing this action again.",
           );
+        if (input.kind === "retire") {
+          if (resource.environment !== "development" || resource.provider !== "local" || resource.status !== "stopped" || !resource.runtimeIdentity || !input.confirmRetirement)
+            throw new AppDatabaseError(409, "Retirement requires the exact stopped Development database and explicit data removal confirmation.");
+          const [workflow] = await transaction.select({ id: conversationDatabaseWorkflows.id }).from(conversationDatabaseWorkflows).where(and(eq(conversationDatabaseWorkflows.projectId, projectId), inArray(conversationDatabaseWorkflows.state, ["proposed", "setup", "building", "waiting_build", "review", "backup", "migrating"]))).limit(1);
+          if (workflow) throw new AppDatabaseError(409, "Finish or decline the current database workflow before retiring its resource.");
+        }
         if (input.kind === "start" && resource.status !== "stopped")
           throw new AppDatabaseError(
             409,
@@ -508,11 +515,11 @@ export async function admitDatabaseAction(
                 eq(appDatabaseOperations.kind, "backup"),
               ),
             )
-            .limit(MAX_RETAINED_BACKUPS);
-          if (retained.length >= MAX_RETAINED_BACKUPS)
+            .limit(capacity.backups);
+          if (retained.length >= capacity.backups)
             throw new AppDatabaseError(
               429,
-              `This database has reached its ${MAX_RETAINED_BACKUPS}-backup retention limit. Existing backups were preserved. Review retained archives with the instance owner before creating another backup.`,
+              `This database has reached its ${capacity.backups}-backup retention limit. Existing backups were preserved. Review retained archives with the instance owner before creating another backup.`,
               "DATABASE_BACKUP_LIMIT",
             );
         }
@@ -894,6 +901,7 @@ export async function interruptExpiredDatabaseActions(
 /** Startup preflight never applies a migration to the operator database. */
 export async function verifyDatabaseSchema(database: typeof db): Promise<void> {
   try {
+    await readDatabaseCapacityLimits(database);
     await database.select().from(appDatabases).limit(1);
     await database.select().from(appDatabaseOperations).limit(1);
     await database.select().from(appDatabaseMigrations).limit(1);
@@ -901,7 +909,7 @@ export async function verifyDatabaseSchema(database: typeof db): Promise<void> {
     await database.select().from(productionRuntimeMaintenanceAttempts).limit(0);
   } catch {
     throw new Error(
-      "Application database persistence is unavailable. Run bun run db:migrate from packages/db (through 0048_production_maintenance_attempts) before startup.",
+      "Application database persistence is unavailable. Run bun run db:migrate from packages/db (through 0055_database_retirement) before startup.",
     );
   }
 }
@@ -1056,6 +1064,7 @@ export async function recordDatabaseEffect(
       | "capture-backup"
       | "restore-backup"
       | "prepare-validation-artifact"
+      | "retire"
       | "start"
       | "stop"
       | "migrate";
@@ -1288,6 +1297,8 @@ export async function finishDatabaseAction(
           throw new Error("Persistent migration has not been verified");
         migrationSchemaDigest = review.rehearsedSchemaDigest;
       }
+      if (operation.kind === "retire" && (!outcome.success || resource.status !== "stopped" || !operation.completedEffects.some(effect => effect.kind === "retire" && effect.id === resource.id)))
+        throw new Error("Retirement requires independently acknowledged resource removal.");
       const errorCode = outcome.success ? null : outcome.errorCode;
       const updated = await transaction
         .update(appDatabaseOperations)
@@ -1304,15 +1315,16 @@ export async function finishDatabaseAction(
       await transaction
         .update(appDatabases)
         .set({
+          ...(operation.kind === "retire" ? { retiredAt: new Date(), runtimeIdentity: null } : {}),
           status: outcome.success
-            ? operation.kind === "stop"
+            ? operation.kind === "retire" ? "failed" : operation.kind === "stop"
               ? "stopped"
               : "ready"
             : operation.kind === "create"
               ? "failed"
               : resource.status,
           revision: crypto.randomUUID(),
-          errorCode,
+          errorCode: operation.kind === "retire" ? "RESOURCE_RETIRED" : errorCode,
           ...(migrationSchemaDigest
             ? { schemaDigest: migrationSchemaDigest }
             : {}),

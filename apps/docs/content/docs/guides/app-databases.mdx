@@ -110,3 +110,26 @@ resource identities, credentials and recovery history alongside those volumes.
 `WRENLY_APP_DATABASES_ENABLED=true` enables **Development** databases for interactive workspace
 building and previews. **Production** databases remain strictly separate for live published
 deployments; see [Production database evaluation](/docs/guides/production-database-evaluation).
+
+## Continue a saved revision in chat
+
+If an earlier database workflow stopped, its card stays in history. Select a successful
+revision, open **Database → Development**, start the database if stopped, and choose
+**Review changes in chat**. Stop an active preview first if the project is busy.
+The new conversation card shows the exact migration files. **Back up, rehearse & apply**
+creates and verifies a backup, tests the changes on a disposable copy, then applies the
+reviewed changes. Opening the review does not execute SQL. Manual backup and migration
+controls remain available under **Manage resource**.
+
+## Capacity and unused Development databases
+
+The instance owner can open **Settings → Database capacity** to review usage and adjust
+bounded database, pending-operation and backup limits. Lowering a limit preserves all
+existing data. Stopping a database or archiving a project also preserves its storage;
+neither frees a resource slot.
+
+To permanently release an unused Development database, stop it, open **Manage resource**,
+and choose **Retire Development database**. Read and confirm the data-removal warning.
+Retirement is blocked while the project has active or unresolved work. Capacity is freed
+only after its exact runtime and storage are verified absent. Encrypted backups and
+operation history remain retained. Production retirement is not offered.

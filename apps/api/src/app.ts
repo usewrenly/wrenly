@@ -1,3 +1,4 @@
+import type { CapacityHandlers } from "./modules/databases/capacity/http";
 import type { GitHubConnectionHandlers } from "./modules/source-control/github/http"
 import type { AttachmentHttpHandlers } from "./modules/attachments/attachment-http";
 import type { createTranscriptionHttpHandlers } from "./modules/transcription/transcription-http";
@@ -67,6 +68,7 @@ export interface ApiHandlers {
   projectSettings?: ProjectSettingsHandlers
   transcription?: ReturnType<typeof createTranscriptionHttpHandlers>
   providerConfiguration?: ProviderConfigurationHandlers
+  databaseCapacity?: CapacityHandlers
   modelSettings?: ModelSettingsHandlers
   openRouterOAuth?: OpenRouterOAuthHandlers
   catalog?: CatalogHandlers
@@ -334,6 +336,11 @@ export function createApp(
     app.get('/api/models/catalog', c => handlers.catalog!.search(c.req.raw))
     app.post('/api/models/catalog/refresh', c => handlers.catalog!.refresh(c.req.raw))
   }
+  if (handlers.databaseCapacity) {
+    const capacity = handlers.databaseCapacity;
+    app.get("/api/instance/database-capacity", c => capacity.read(c.req.raw));
+    app.put("/api/instance/database-capacity", c => capacity.save(c.req.raw));
+  }
   if (handlers.modelSettings) {
     const modelSettings = handlers.modelSettings
     app.get('/api/models/settings', c => modelSettings.get(c.req.raw))
@@ -361,6 +368,7 @@ export function createApp(
   if (handlers.conversationDatabases) {
     const workflows=handlers.conversationDatabases;
     app.get('/api/projects/:id/database-workflows',c=>workflows.read(c.req.raw,c.req.param('id')));
+    app.post('/api/projects/:id/database-workflows/review', c => workflows.review(c.req.raw,c.req.param('id')));
     app.post('/api/projects/:id/database-workflows/:workflowId',c=>workflows.approve(c.req.raw,c.req.param('id'),c.req.param('workflowId')));
   }
   if (handlers.conversations) {

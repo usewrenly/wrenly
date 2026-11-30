@@ -1,5 +1,5 @@
 /** Follows durable receipts; fixed request identities prevent restart from duplicating external effects. */
-import { and, eq, inArray } from "drizzle-orm";
+import { isNull, and, eq, inArray } from "drizzle-orm";
 import {
   conversationDatabaseWorkflows as workflows,
   conversationTurns,
@@ -240,6 +240,7 @@ async function followOperation(
       and(
         eq(appDatabases.id, receipt.resourceId),
         eq(appDatabases.projectId, row.projectId),
+        isNull(appDatabases.retiredAt),
       ),
     );
   if (!resource || resource.status !== "ready")

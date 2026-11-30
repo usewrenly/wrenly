@@ -5,6 +5,7 @@ import { executeManagedDatabaseBackup } from "./database-backup-executor";
 import type { db } from "@wrenly/db";
 import {
   createManagedDatabase,
+  retireManagedDatabase,
   DatabaseRuntimeError,
   setManagedDatabaseRunning,
   type DatabaseRuntimeFence,
@@ -102,6 +103,9 @@ export function createProductionDatabaseWorker(
             fence,
             signal,
           });
+        } else if (execution.operation.kind === "retire") {
+          if (!execution.resource.runtimeIdentity || execution.resource.status !== "stopped") throw new Error("Retirement resource changed.");
+          await retireManagedDatabase(scope, execution.resource.runtimeIdentity, fence, signal);
         } else if (execution.operation.kind === "migrate") {
           await verifyDatabaseToolchain();
           const cleanupFence: DatabaseRuntimeFence = {
