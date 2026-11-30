@@ -395,6 +395,7 @@ export async function admitDatabaseAction(
         throw new AppDatabaseError(
           429,
           "Database operation capacity is full. Finish existing work before trying again.",
+          "DATABASE_QUEUE_FULL",
         );
       await requireDatabaseProjectIdle(transaction, projectId);
       let migrationReview:
@@ -452,7 +453,8 @@ export async function admitDatabaseAction(
           if (reserved.length >= MAX_MANAGED_RESOURCES)
             throw new AppDatabaseError(
               429,
-              "Managed database capacity is full. Stopped and interrupted resources still reserve their data; contact the instance operator.",
+              `This instance has reached its ${MAX_MANAGED_RESOURCES}-database Development limit. Stopped databases and archived projects still retain their data and count toward this limit. No database was created. Review capacity with the instance owner; stopping or archiving does not free storage.`,
+              "DATABASE_RESOURCE_LIMIT",
             );
           const resourceId = crypto.randomUUID();
           [resource] = await transaction
@@ -510,7 +512,8 @@ export async function admitDatabaseAction(
           if (retained.length >= MAX_RETAINED_BACKUPS)
             throw new AppDatabaseError(
               429,
-              "Backup retention capacity is full. Ask the instance operator to review retained archives before creating another backup.",
+              `This database has reached its ${MAX_RETAINED_BACKUPS}-backup retention limit. Existing backups were preserved. Review retained archives with the instance owner before creating another backup.`,
+              "DATABASE_BACKUP_LIMIT",
             );
         }
         if (input.kind === "migrate") {

@@ -32,21 +32,7 @@ import { RUNNING_WORKFLOW_STATES, type Workflow } from "./store";
 import { logger } from "../../../lib/logger";
 import { AppDatabaseError } from "../../databases/database-contract";
 
-/** These are local admission/read failures, not a failed SQL execution receipt. */
-function admissionUnavailable(error: unknown): boolean {
-  if (error instanceof AppDatabaseError && [429, 503].includes(error.status))
-    return true;
-  let cause: unknown = error;
-  for (let depth = 0; depth < 4 && cause instanceof Error; depth++) {
-    if (
-      "code" in cause &&
-      ["55P03", "40001", "40P01"].includes(String(cause.code))
-    )
-      return true;
-    cause = cause.cause;
-  }
-  return false;
-}
+import { admissionUnavailable, workflowFailureMessage } from "./failure-policy";
 
 export interface WorkflowServices {
   directory: string;
@@ -349,7 +335,7 @@ export async function reconcileDatabaseWorkflows(
     try {
       const principal = row.principal;
       if (!principal || !row.expiresAt || row.expiresAt.getTime() <= Date.now())
-        throw new Error("Approval expired");
+        throw new AppDatabaseError(409, "This database approval expired. Review the saved workflow before continuing; no expired approval is replayed.");
       const active = await readActivePrincipal(
         database,
         principal.userId,
@@ -384,7 +370,7 @@ export async function reconcileDatabaseWorkflows(
           .where(eq(buildJobs.buildId, row.buildId!));
         if (!build || !TERMINAL_BUILD.has(build.status)) return;
         if (build.status !== "success")
-          throw new Error("Application build did not succeed");
+          throw new AppDatabaseError(409, "The application build did not succeed, so database changes were not offered for approval. Open this revision’s build logs and repair the build before reviewing migrations.");
         const [turn] = await database
           .select({ status: conversationTurns.status })
           .from(conversationTurns)
@@ -443,8 +429,7 @@ export async function reconcileDatabaseWorkflows(
         .update(workflows)
         .set({
           state: "blocked",
-          error:
-            "This step could not be confirmed. Review its saved build/database activity before sending a new request; uncertain operations are never repeated.",
+          error: workflowFailureMessage(error),
           revision: crypto.randomUUID(),
           updatedAt: new Date(),
         })

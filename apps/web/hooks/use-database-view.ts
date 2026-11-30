@@ -7,12 +7,12 @@ type ViewState = { key: string; status: "loading" | "unavailable"; result?: neve
   | { key: string; status: "loaded"; result: DatabaseViewerResult };
 
 /** No query cache retains application rows after leaving the viewer. */
-export function useDatabaseView(projectId: string, selection: DatabaseViewerSelection): ViewState {
-  const key = JSON.stringify([projectId, selection]);
+export function useDatabaseView(projectId: string, selection: DatabaseViewerSelection, reloadVersion = 0): ViewState {
+  const key = JSON.stringify([projectId, selection, reloadVersion]);
   const [state, setState] = useState<ViewState>({ key, status: "loading" });
   useEffect(() => {
     const controller = new AbortController();
-    const input = JSON.parse(key) as [string, DatabaseViewerSelection];
+    const input = JSON.parse(key) as [string, DatabaseViewerSelection, number];
     void requestDatabaseView(input[0], input[1], controller.signal).then((result) => {
       if (!controller.signal.aborted) setState({ key, status: "loaded", result });
     }).catch(() => {

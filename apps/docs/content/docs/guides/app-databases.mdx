@@ -77,11 +77,28 @@ refresh the workspace. A **Database** tab appears beside **Preview**, **Code**, 
   an authenticated local Unix socket (`PGHOST`/`PGPORT` for Next.js Drizzle, `DB_HOST`/`DB_PORT`
   for Laravel `pgsql`), never `DATABASE_URL` or hardcoded TCP credentials.
 
+## Capacity and retained data
+
+An instance currently admits up to **8 managed Development databases** and keeps up to
+**16 backups per database**. These are storage safeguards, separate from the temporary
+operation queue. Reaching a storage limit requires attention; waiting does not free space.
+
+Stopping a database keeps its data and still counts toward capacity. Archiving a project
+also preserves its database. Do not delete Docker volumes to bypass a limit: Wrenly retains
+resource identities, credentials and recovery history alongside those volumes.
+
 ## Troubleshooting
 
 - **Manifest or migration path mismatch (`wrenly.app.json`):** Ask Wrenly in the next turn to
   reconcile `wrenly.app.json` with the existing `database/migrations/` or `drizzle/` files. You
   do not need to delete or recreate the database.
+- **Stale or unavailable table view:** Click **Reload database view** in the viewer header,
+  or **Reload this view** after an error. This reads fresh status and table data without
+  reloading the workspace. Failed reads clear previously displayed rows.
+- **Migration card missing:** A successful build normally leads to **Back up, rehearse & apply**
+  in chat. If the workflow instead needs attention, read its message and the saved build logs.
+  Do not repeat an uncertain migration. **Manage resource** remains a secondary inspection
+  and recovery tool, rather than the normal setup path.
 - **Runtime query error in Preview:** Open **Logs** in the workspace pane, copy the error, and
   ask Wrenly to fix the query or validation logic with Development selected.
 - **Interrupted rehearsal:** Open **Database → Manage resource** and select **Verify and recover
