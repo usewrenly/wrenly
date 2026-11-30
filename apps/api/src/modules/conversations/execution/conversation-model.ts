@@ -71,6 +71,9 @@ export async function inferConversationDecision(
     attachments?: AttachmentWireContent;
     model: string;
     mode: ConversationMode;
+    reasoningEffort?: "low" | "medium" | "high" | "xhigh";
+    serviceTier?: "fast";
+    maxOutputTokens?: number;
   },
   provider: Pick<ProviderDef, "baseUrl" | "apiKey">,
   signal: AbortSignal,
@@ -107,7 +110,12 @@ export async function inferConversationDecision(
       body: JSON.stringify({
         model: input.model,
         stream: false,
-        max_tokens: MAX_OUTPUT_TOKENS,
+        max_tokens:
+          typeof input.maxOutputTokens === "number"
+            ? Math.min(Math.max(input.maxOutputTokens, 1024), 16384)
+            : MAX_OUTPUT_TOKENS,
+        ...(input.reasoningEffort ? { reasoning_effort: input.reasoningEffort } : {}),
+        ...(input.serviceTier ? { service_tier: input.serviceTier } : {}),
         response_format: { type: "json_object" },
         messages: [
           {

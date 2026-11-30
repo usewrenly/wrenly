@@ -3,6 +3,7 @@
  * Checks only saved/environment services under bounded concurrency/deadline, with safe unavailable states.
  * Registry entries are not installed models; discovery never changes defaults or redirects saved credentials.
  */
+import { parseLocalCliTool, probeLocalCli } from "@wrenly/inference";
 import { eq, isNull } from "drizzle-orm";
 import type { db } from "@wrenly/db";
 import {
@@ -24,7 +25,56 @@ import {
   readProviderModelList,
   parseProviderModels,
 } from "../transport/provider-probe";
-import { parseLocalCliTool, probeLocalCli } from "@wrenly/inference";
+import { getAvailableCatalog } from "../catalog/provider-catalog-store";
+import type { CatalogSnapshot } from "../catalog/provider-catalog";
+
+interface ModelCapabilitiesMeta {
+  contextWindow?: number;
+  maxOutputTokens?: number;
+  supportsReasoning?: boolean;
+}
+
+function lookupCatalogMetadata(
+  snapshot: CatalogSnapshot | null,
+  catalogProviderId: string | null | undefined,
+  modelId: string,
+): ModelCapabilitiesMeta {
+  if (!snapshot) return {};
+  const matchFromProvider = (providerId: string | null | undefined) => {
+    if (!providerId) return undefined;
+    const provider = snapshot.providers.find((item) => item.id === providerId);
+    return provider?.models.find(
+      (model) =>
+        model.id === modelId ||
+        model.canonicalId === modelId ||
+        modelId.endsWith(`/${model.id}`),
+    );
+  };
+  let found = matchFromProvider(catalogProviderId);
+  if (!found) {
+    for (const provider of snapshot.providers) {
+      const candidate = provider.models.find(
+        (model) => model.id === modelId || model.canonicalId === modelId,
+      );
+      if (candidate && (candidate.context || candidate.maxOutput)) {
+        found = candidate;
+        break;
+      }
+    }
+  }
+  if (!found) return {};
+  return {
+    ...(typeof found.context === "number" && found.context > 0
+      ? { contextWindow: found.context }
+      : {}),
+    ...(typeof found.maxOutput === "number" && found.maxOutput > 0
+      ? { maxOutputTokens: found.maxOutput }
+      : {}),
+    ...(typeof found.reasoning === "boolean"
+      ? { supportsReasoning: found.reasoning }
+      : {}),
+  };
+}
 const PROBE_CONCURRENCY = 3;
 const MAX_CONNECTIONS = 20;
 const DISCOVERY_TIMEOUT_MS = 8000;
@@ -55,6 +105,7 @@ export async function discoverConfiguredModels(
         kind: providerConnections.kind,
         protocol: providerConnections.protocol,
         endpoint: providerConnections.endpoint,
+        catalogProviderId: providerConnections.catalogProviderId,
         envSourceId: providerConnections.envSourceId,
         enabled: providerConnections.enabled,
         imageModelIds: providerConnections.imageModelIds,
@@ -75,6 +126,7 @@ export async function discoverConfiguredModels(
           label: row.label,
           kind: row.kind as "local" | "cloud",
           protocol: row.protocol,
+          catalogProviderId: row.catalogProviderId,
           displayUrl: safeDisplayUrl(row.endpoint),
           imageModelIds: new Set(
             Array.isArray(row.imageModelIds) ? row.imageModelIds : [],
@@ -87,6 +139,7 @@ export async function discoverConfiguredModels(
           label: provider.label,
           kind: provider.kind,
           protocol: provider.id === "ollama" ? "ollama" : "openai-compatible",
+          catalogProviderId: provider.id === "openai" || provider.id === "groq" ? provider.id : null,
           displayUrl: safeDisplayUrl(provider.displayUrl),
           imageModelIds: new Set<string>(),
         })),
@@ -105,6 +158,8 @@ export async function discoverConfiguredModels(
             !suppressed.has(getProvider(undefined).id)
           ? getProvider(undefined).id
           : null;
+    const catalogResult = await getAvailableCatalog(database).catch(() => null);
+    const catalogSnapshot = catalogResult?.snapshot ?? null;
     const models: ModelOption[] = [],
       providers: ProviderStatus[] = [];
     const deadline = AbortSignal.timeout(DISCOVERY_TIMEOUT_MS);
@@ -179,6 +234,7 @@ export async function discoverConfiguredModels(
               kind: entry.kind,
               provider: entry.id,
               supportsImages: entry.imageModelIds.has(id),
+              ...lookupCatalogMetadata(catalogSnapshot, entry.catalogProviderId, id),
             })),
           );
         } catch {

@@ -52,3 +52,22 @@ test("passes only inference scope and deadline alongside the selected credential
     WRENLY_MODEL_TIMEOUT_SECONDS: "180",
   });
 });
+
+for (const protocol of ["openai-compatible", "local-cli"] as const) {
+  test(`preserves personal execution settings for ${protocol} without forwarding instance secrets`, () => {
+    const result = buildModelEnvironment("chosen-model", {
+      baseUrl: "http://model.local/v1", apiKey: "selected-key", protocol,
+      ...(protocol === "local-cli" ? { cliTool: "codex" as const } : {}),
+    }, { WRENLY_MODEL_TIMEOUT_SECONDS: "180", WRENLY_DATABASE_URL: "private-db", WRENLY_AUTH_SECRET: "private-auth" }, {
+      timeoutSeconds: 300, reasoningEffort: "high", serviceTier: "fast", maxOutputTokens: 4096,
+    });
+    expect(result.WRENLY_MODEL_TIMEOUT_SECONDS).toBe("300");
+    expect(result.WRENLY_MODEL_REASONING_EFFORT).toBe("high");
+    expect(result.WRENLY_MODEL_SERVICE_TIER).toBe("fast");
+    expect(result.WRENLY_MODEL_MAX_OUTPUT_TOKENS).toBe("4096");
+    expect(result.WRENLY_MODEL_NAME).toBe("chosen-model");
+    expect(result).not.toHaveProperty("WRENLY_DATABASE_URL");
+    expect(result).not.toHaveProperty("WRENLY_AUTH_SECRET");
+    if (protocol === "local-cli") expect(result.WRENLY_MODEL_CLI_TOOL).toBe("codex");
+  });
+}

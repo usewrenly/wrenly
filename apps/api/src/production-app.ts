@@ -45,6 +45,7 @@ import { createSetupSummaryHandler, getSetupSummary } from './modules/auth/setup
 import { listEnvironmentProviders, resolveEnvironmentProvider } from './modules/models/environment/environment-providers'
 import { resolveInferenceSelection } from './modules/models/selection/saved-providers'
 import { createProviderConfigurationHandlers } from './modules/models/configuration/provider-configuration-http'
+import { createModelSettingsHandlers } from './modules/models/settings/model-settings-http'
 import { createOpenRouterPkceService } from './modules/models/oauth/openrouter-pkce'
 import { createOpenRouterOAuthHandlers } from './modules/models/oauth/openrouter-pkce-http'
 import { createProviderConfigurationService } from './modules/models/configuration/provider-configuration-service'
@@ -162,6 +163,7 @@ export function createProductionApp(
         } }) }),
       transcription: createTranscriptionHttpHandlers({ webUrl: environment.WRENLY_WEB_URL, userId: getUserId, adapter: transcription }),
       providerConfiguration: createProviderConfigurationHandlers({ webUrl: environment.WRENLY_WEB_URL, session: getUserId, service: providerConfiguration }),
+      modelSettings: createModelSettingsHandlers({ webUrl: environment.WRENLY_WEB_URL, dataDirectory: environment.WRENLY_DATA_DIR, userId: getUserId, defaultTimeoutSeconds: environment.WRENLY_MODEL_TIMEOUT_SECONDS }),
       openRouterOAuth: createOpenRouterOAuthHandlers({ webUrl: environment.WRENLY_WEB_URL, session: getUserId, service: openRouterPkce }),
       catalog: createCatalogHandlers({ webUrl: environment.WRENLY_WEB_URL, session: getUserId, catalog: () => getAvailableCatalog(db), refresh: actorId => refreshProviderCatalog(db, actorId) }),
       attachments,

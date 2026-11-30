@@ -31,6 +31,12 @@ export interface ModelOption {
   kind: ProviderKind;
   provider: string;
   supportsImages?: boolean;
+  contextWindow?: number;
+  maxOutputTokens?: number;
+  supportsReasoning?: boolean;
+  reasoningEfforts?: string[];
+  defaultReasoningEffort?: string;
+  supportsFastTier?: boolean;
 }
 
 export interface ProviderStatus {
