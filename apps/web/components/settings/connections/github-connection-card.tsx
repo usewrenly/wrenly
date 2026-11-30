@@ -8,9 +8,9 @@ import Image from "next/image";
 import { ArrowUpRightIcon } from "lucide-react";
 import {
   IMPORT_LIMIT_PRESETS,
-  parseSourceConnectionStatus,
   type ImportLimitPresetId,
-} from "@wrenly/source-control";
+} from "@wrenly/source-control/import-limits";
+import { parseSourceConnectionStatus } from "@wrenly/source-control/connection";
 import { authClient } from "@/lib/auth/auth-client";
 import { apiFetch } from "@/lib/api";
 import { readSourceResponse as result } from "@/lib/source-control/response";

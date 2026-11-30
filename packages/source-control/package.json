@@ -7,7 +7,9 @@
     ".": "./src/index.ts",
     "./revision": "./src/revision/contracts.ts",
     "./assets": "./src/revision/assets.ts",
-    "./framework-versions": "./src/revision/framework-versions.ts"
+    "./framework-versions": "./src/revision/framework-versions.ts",
+    "./connection": "./src/contracts/connection.ts",
+    "./import-limits": "./src/policy/import-limits.ts"
   },
   "scripts": {
     "build": "tsc --noEmit",

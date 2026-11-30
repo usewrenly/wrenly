@@ -1,4 +1,4 @@
-import type { ImportLimitPresetId, SourceImportLimits } from "../policy/import-policy";
+import type { ImportLimitPresetId, SourceImportLimits } from "../policy/import-limits";
 
 /** Safe browser projection of a personal source connection; no credential fields are allowed. */
 export interface SourceConnectionStatus {
