@@ -100,10 +100,20 @@ function BuildActivity({
       ? (build?.status ?? "pending")
       : phase.name;
   const terminal = status === "success" || status === "failed";
-  const errorMessage = phase && "error" in phase ? phase.error : build?.errorMessage;
-  const targetTab = !terminal ? "logs" : status === "success" ? "preview"
-    : errorMessage && /database|recovery/i.test(errorMessage) ? "database"
-    : state?.logs.length || build?.buildLog ? "logs" : "code";
+  const errorMessage =
+    phase && "error" in phase
+      ? phase.error
+      : (build?.errorMessage ?? undefined);
+  const hasLogs = Boolean(state?.logs.length || build?.buildLog);
+  const targetTab: "preview" | "code" | "logs" | "database" = !terminal
+    ? "logs"
+    : status === "success"
+      ? "preview"
+      : errorMessage && /database|recovery/i.test(errorMessage)
+        ? "database"
+        : hasLogs
+          ? "logs"
+          : "code";
   const isLatest = safeIndex === chain.length - 1;
   const effectiveOutcome = isLatest ? (outcome ?? build?.outcome) : build?.outcome;
   return (
@@ -123,11 +133,7 @@ function BuildActivity({
           phase && "attempt" in phase ? phase.attempt : build?.attemptCount
         }
         fileCount={state?.files?.length ?? build?.files?.length}
-        error={
-          phase && "error" in phase
-            ? phase.error
-            : (build?.errorMessage ?? undefined)
-        }
+        error={errorMessage}
         errorTitle={
           phase?.name === "failed" && phase.outcomeUnknown
             ? "Build outcome unconfirmed"
