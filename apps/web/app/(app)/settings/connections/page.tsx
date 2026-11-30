@@ -126,10 +126,10 @@ export default function ConnectionsPage(): React.JSX.Element {
         >
           <div className={styles.sectionTitle}>
             <div>
-              <h2>Available now · Self-hosted publishing pipeline</h2>
+              <h2>Self-hosted publishing pipeline</h2>
               <p>
-                These three services work together on your server to store
-                source artifacts and publish validated images.
+                Three services on your server work together to version source,
+                store built images, and deploy them through Coolify.
               </p>
             </div>
             {summary.isError ? (
@@ -148,110 +148,167 @@ export default function ConnectionsPage(): React.JSX.Element {
             )}
           </div>
 
-          <div className="connection-roadmap-grid">
-            <article className="connection-card">
-              <GitBranchIcon size={24} aria-hidden="true" />
-              <div>
+          <section
+            className={styles.pipelinePanel}
+            aria-label="Publishing pipeline steps"
+          >
+            <div className={styles.pipelineRow}>
+              <span className={styles.pipelineStep} aria-hidden="true">
+                01
+              </span>
+              <div className={styles.pipelineBody}>
                 <div className={styles.cardHeaderRow}>
-                  <h2>Source control · Gitea</h2>
-                  <span className={publishingEnabled ? styles.badgeActive : styles.badgeAvailable}>
-                    {publishingEnabled ? "Connected · Env" : "Server config"}
+                  <h3>Source control · Gitea</h3>
+                  <span
+                    className={
+                      publishingEnabled
+                        ? styles.badgeActive
+                        : styles.badgeAvailable
+                    }
+                  >
+                    {publishingEnabled ? (
+                      <>
+                        <span className={styles.dotActive} aria-hidden="true" />
+                        Connected · Env
+                      </>
+                    ) : (
+                      "Server config"
+                    )}
                   </span>
                 </div>
                 <p>
-                  Publishing saves your generated source in a private Gitea
-                  repository. Your app&apos;s code and revisions stay separate
-                  from its running deployment.
+                  Stores each published project&apos;s generated code in a private
+                  Git repository, separate from the running container.
                 </p>
-                <DocumentationLink guide="guides/publishing-setup">
-                  Set up private source →
-                </DocumentationLink>
+                <div className={styles.pipelineLinks}>
+                  <DocumentationLink guide="guides/publishing-setup">
+                    Set up Gitea →
+                  </DocumentationLink>
+                </div>
               </div>
-            </article>
+            </div>
 
-            <article className="connection-card">
-              <BoxIcon size={24} aria-hidden="true" />
-              <div>
+            <div className={styles.pipelineRow}>
+              <span className={styles.pipelineStep} aria-hidden="true">
+                02
+              </span>
+              <div className={styles.pipelineBody}>
                 <div className={styles.cardHeaderRow}>
-                  <h2>Private image registry</h2>
-                  <span className={publishingEnabled ? styles.badgeActive : styles.badgeAvailable}>
-                    {publishingEnabled ? "Connected · Env" : "Server config"}
+                  <h3>Private image registry</h3>
+                  <span
+                    className={
+                      publishingEnabled
+                        ? styles.badgeActive
+                        : styles.badgeAvailable
+                    }
+                  >
+                    {publishingEnabled ? (
+                      <>
+                        <span className={styles.dotActive} aria-hidden="true" />
+                        Connected · Env
+                      </>
+                    ) : (
+                      "Server config"
+                    )}
                   </span>
                 </div>
                 <p>
-                  Stores the runnable image built in Wrenly&apos;s sandbox. Your
-                  deployment server pulls that exact image rather than
-                  rebuilding source.
+                  Holds the sandbox-verified container image so your deployment
+                  server pulls the exact tested build.
                 </p>
-                <DocumentationLink guide="guides/publishing-setup">
-                  Set up the registry →
-                </DocumentationLink>
+                <div className={styles.pipelineLinks}>
+                  <DocumentationLink guide="guides/publishing-setup">
+                    Set up private registry →
+                  </DocumentationLink>
+                </div>
               </div>
-            </article>
-          </div>
+            </div>
 
-          <article className="connection-card">
-            <BoxIcon size={24} aria-hidden="true" />
-            <div>
-              <div className={styles.cardHeaderRow}>
-                <h2>Deployments · Coolify</h2>
-                <span
-                  className={
-                    summary.isError
-                      ? styles.badgeWarning
-                      : summary.isPending
-                        ? "connection-state"
-                        : publishingEnabled
-                          ? styles.badgeActive
-                          : styles.badgeWarning
-                  }
-                >
-                  {summary.isError
-                    ? "Status unavailable"
-                    : summary.isPending
-                      ? "Checking configuration…"
-                      : publishingEnabled
-                        ? "Publishing enabled"
-                        : "Not configured"}
-                </span>
-              </div>
-              <p>
-                Publish a validated application image through your private
-                registry to infrastructure you control.
-              </p>
-              <p className="connection-note">
-                Configuration status reflects server environment variables and
-                does not probe remote reachability. Check deployment history for
-                actual publishing outcomes.
-              </p>
-              <Link href="/projects/deployments">
-                View deployments <ArrowUpRightIcon size={14} aria-hidden="true" />
-              </Link>
-              <details>
-                <summary>How publishing is configured</summary>
+            <div className={styles.pipelineRow}>
+              <span className={styles.pipelineStep} aria-hidden="true">
+                03
+              </span>
+              <div className={styles.pipelineBody}>
+                <div className={styles.cardHeaderRow}>
+                  <h3>Deployments · Coolify</h3>
+                  <span
+                    className={
+                      summary.isError
+                        ? styles.badgeWarning
+                        : summary.isPending
+                          ? "connection-state"
+                          : publishingEnabled
+                            ? styles.badgeActive
+                            : styles.badgeWarning
+                    }
+                  >
+                    {summary.isError ? (
+                      "Status unavailable"
+                    ) : summary.isPending ? (
+                      "Checking…"
+                    ) : publishingEnabled ? (
+                      <>
+                        <span className={styles.dotActive} aria-hidden="true" />
+                        Publishing enabled
+                      </>
+                    ) : (
+                      "Not configured"
+                    )}
+                  </span>
+                </div>
                 <p>
-                  The instance owner connects Gitea, a private image registry,
-                  and Coolify on the server host. Credentials remain outside the
-                  browser and are never displayed on this page.
+                  Pulls your promoted image from the private registry and serves
+                  the live application on your server.
                 </p>
-                <div className="connection-help-links">
+                <div className={styles.pipelineLinks}>
+                  <Link href="/projects/deployments">
+                    View deployments{" "}
+                    <ArrowUpRightIcon size={14} aria-hidden="true" />
+                  </Link>
                   <DocumentationLink guide="guides/private-publishing">
-                    Publishing setup guide →
+                    Publishing architecture →
                   </DocumentationLink>
                   <Link href="/get-started">Review instance setup</Link>
                 </div>
-              </details>
+              </div>
             </div>
-          </article>
+
+            <div className={styles.pipelineNote}>
+              <span>
+                Environment variables are read on server startup; check
+                deployment history for live publishing outcomes.
+              </span>
+            </div>
+          </section>
 
           {summary.data?.role === "owner" && session?.user.id ? (
-            <>
-              <ProductionServerSetup actorId={session.user.id} />
-              <ProductionHostSetup actorId={session.user.id} />
-            </>
+            <section
+              className={styles.productionSection}
+              aria-label="Production app databases"
+            >
+              <div className={styles.sectionTitle}>
+                <div>
+                  <h2>Production app databases</h2>
+                  <p>
+                    Optional · Connect your live app database server and the
+                    Coolify machine that runs published apps.
+                  </p>
+                </div>
+                <DocumentationLink guide="guides/production-database-evaluation">
+                  Database setup guide →
+                </DocumentationLink>
+              </div>
+              <div className={styles.productionStack}>
+                <ProductionServerSetup actorId={session.user.id} />
+                <ProductionHostSetup actorId={session.user.id} />
+              </div>
+            </section>
           ) : null}
 
-          <section className={styles.plannedSection} aria-label="Planned deployers">
+          <section
+            className={styles.plannedSection}
+            aria-label="Planned deployers"
+          >
             <div className={styles.plannedHeading}>
               <span>Planned · Not yet available</span>
               <p>Future deployment adapters will appear here once implemented.</p>

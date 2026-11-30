@@ -149,7 +149,7 @@ export async function admitRuntimeHostConnection(
   // Never create an instance key directory on behalf of an unauthorized account.
   await asPrincipal(principal, () =>
     database.transaction(async (tx) => {
-      await lockDatabaseQueues(tx);
+      await lockDatabaseQueues(tx, { wait: true });
       await owner(tx, principal);
     }),
   );
@@ -157,7 +157,7 @@ export async function admitRuntimeHostConnection(
   const identity = runtimeHostRequestIdentity(input, principal.userId, key);
   return asPrincipal(principal, () =>
     database.transaction(async (tx) => {
-      await lockDatabaseQueues(tx);
+      await lockDatabaseQueues(tx, { wait: true });
       await owner(tx, principal);
       const [replay] = await tx
         .select()
@@ -236,7 +236,7 @@ export async function readRuntimeHostConnection(
 } | null> {
   return asPrincipal(principal, () =>
     database.transaction(async (tx) => {
-      await lockDatabaseQueues(tx);
+      await lockDatabaseQueues(tx, { wait: true });
       await owner(tx, principal);
       if (requestId !== undefined) z.uuid().parse(requestId);
       const [saved] = await tx
@@ -272,7 +272,7 @@ export async function claimRuntimeHostConnection(
   database: Connection,
 ): Promise<RuntimeHostClaim | null> {
   return database.transaction(async (tx) => {
-    await lockDatabaseQueues(tx);
+    await lockDatabaseQueues(tx, { wait: true });
     await tx
       .update(productionRuntimeHosts)
       .set({ status: "needs_review", errorCode: "verification_interrupted" })
@@ -358,7 +358,7 @@ export async function loadRuntimeHostConnection(
   const key = await encryptionKey(database, directory);
   return asPrincipal(claim.principal, () =>
     database.transaction(async (tx) => {
-      await lockDatabaseQueues(tx);
+      await lockDatabaseQueues(tx, { wait: true });
       const saved = await claimed(tx, claim);
       return {
         target: saved.target,
@@ -385,7 +385,7 @@ export async function finishRuntimeHostConnection(
 ): Promise<RuntimeHostReceipt> {
   return asPrincipal(claim.principal, () =>
     database.transaction(async (tx) => {
-      await lockDatabaseQueues(tx);
+      await lockDatabaseQueues(tx, { wait: true });
       const saved = await claimed(tx, claim);
       const verified =
         outcome.status === "verified"
@@ -456,7 +456,7 @@ export async function acknowledgeRuntimeHostCheck(
   z.uuid().parse(connectionId);
   return asPrincipal(principal, () =>
     database.transaction(async (tx) => {
-      await lockDatabaseQueues(tx);
+      await lockDatabaseQueues(tx, { wait: true });
       await owner(tx, principal);
       const [saved] = await tx
         .select()

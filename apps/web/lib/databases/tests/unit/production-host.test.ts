@@ -56,6 +56,14 @@ test("connection lookup is read-only and validates saved server facts", async ()
       async () => new Response(null, { status: 404 }),
     ),
   ).rejects.toMatchObject({ reason: "unknown" });
+  await expect(
+    readProductionHost(
+      signal,
+      input.requestId,
+      async () =>
+        Response.json({ error: "Connection request not found." }, { status: 404 }),
+    ),
+  ).rejects.toMatchObject({ reason: "not_found" });
 });
 test("setup validates before sending secrets and retains unknown acknowledgements", async () => {
   let calls = 0;
@@ -89,6 +97,21 @@ test("setup validates before sending secrets and retains unknown acknowledgement
       async () => new Response(null, { status: 409 }),
     ),
   ).rejects.toMatchObject({ reason: "rejected" });
+  await expect(
+    submitProductionHost(
+      input,
+      signal,
+      async () =>
+        Response.json(
+          { error: "Use a private DNS hostname (for example host.wrenly.internal), not an IP address like 127.0.0.1." },
+          { status: 400 },
+        ),
+    ),
+  ).rejects.toMatchObject({
+    reason: "rejected",
+    message:
+      "Use a private DNS hostname (for example host.wrenly.internal), not an IP address like 127.0.0.1.",
+  });
 });
 
 test("interrupted check acknowledgement cannot confirm another connection", async () => {

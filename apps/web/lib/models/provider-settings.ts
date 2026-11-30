@@ -29,6 +29,7 @@ export interface ProviderSettings {
   connections: ProviderConnection[];
   environment: EnvironmentProvider[];
   default: { connectionId: string; modelId: string } | null;
+  localCliEnabled?: boolean;
 }
 export interface CatalogEntry {
   id: string;
@@ -142,6 +143,8 @@ export function parseProviderSettings(value: unknown): ProviderSettings {
             connectionId: text(record(data.default).connectionId),
             modelId: text(record(data.default).modelId),
           },
+    localCliEnabled:
+      typeof data.localCliEnabled === "boolean" ? data.localCliEnabled : false,
   };
 }
 /** Reads bounded catalog search metadata; executable registry fields are never retained. */

@@ -94,6 +94,9 @@ export function Workspace({
   const [selectedBuildId, setSelectedBuildId] = useState<
     string | null | undefined
   >(undefined);
+  const [retryingFromBuildId, setRetryingFromBuildId] = useState<string | null>(
+    null,
+  );
   const [legacyDraft, setLegacyDraft] = useState<{
     id: string;
     text: string;
@@ -430,10 +433,30 @@ export function Workspace({
     if (disabled) return;
     setWorkspaceError(null);
     retryBase.current = build.id;
+    setRetryingFromBuildId(build.id);
     void execution.start({ retryBuildId: build.id }).finally(() => {
       retryBase.current = null;
     });
   };
+  useEffect(() => {
+    if (!retryingFromBuildId) return;
+    if (
+      execution.state.buildId &&
+      builds.some((build) => build.id === execution.state.buildId)
+    ) {
+      setRetryingFromBuildId(null);
+      return;
+    }
+    if (!execution.busy && execution.state.phase.name === "idle") {
+      setRetryingFromBuildId(null);
+    }
+  }, [
+    retryingFromBuildId,
+    execution.state.buildId,
+    execution.busy,
+    execution.state.phase.name,
+    builds,
+  ]);
   useEffect(() => {
     if (
       retryBase.current &&
@@ -521,6 +544,7 @@ export function Workspace({
           turns={conversation.turns}
           builds={builds}
           execution={execution.state}
+          retryingFromBuildId={retryingFromBuildId}
           disabled={disabled || skillsPending}
           onView={viewBuild}
           onRetryBuild={retryBuild}

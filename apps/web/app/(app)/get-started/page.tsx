@@ -225,13 +225,6 @@ export default function GetStartedPage(): React.JSX.Element {
               </section>
             </div>
           </div>
-          <p className="setup-footnote">
-            This page reads saved configuration; it does not test preview apps
-            or deployments. Provider credentials and model access have not been
-            tested by this page. A first project does not certify a successful
-            build. Preview and publishing may need operator setup; they are
-            optional.
-          </p>
         </>
       )}
     </div>

@@ -3,6 +3,7 @@
  * Checks only saved/environment services under bounded concurrency/deadline, with safe unavailable states.
  * Registry entries are not installed models; discovery never changes defaults or redirects saved credentials.
  */
+import { parseLocalCliTool, probeLocalCli } from "@wrenly/inference";
 import { eq, isNull } from "drizzle-orm";
 import type { db } from "@wrenly/db";
 import {
@@ -78,6 +79,7 @@ const PROBE_CONCURRENCY = 3;
 const MAX_CONNECTIONS = 20;
 const DISCOVERY_TIMEOUT_MS = 8000;
 function safeDisplayUrl(value: string): string {
+  if (parseLocalCliTool(value) !== null) return value;
   try {
     const url = new URL(value);
     url.username = "";
@@ -167,6 +169,36 @@ export async function discoverConfiguredModels(
         const entry = entries[cursor++]!;
         try {
           deadline.throwIfAborted();
+          if (entry.protocol === "local-cli") {
+            const tool = parseLocalCliTool(entry.displayUrl);
+            if (
+              process.env.WRENLY_LOCAL_CLI_PROVIDERS_ENABLED !== "true" ||
+              !tool
+            ) {
+              providers.push({
+                ...entry,
+                reachable: false,
+                hint: "Local CLI providers are turned off. Set WRENLY_LOCAL_CLI_PROVIDERS_ENABLED=true in .env and restart Wrenly.",
+              });
+              continue;
+            }
+            const cliResult = await probeLocalCli(tool, deadline);
+            providers.push({
+              ...entry,
+              reachable: cliResult.state === "ready",
+              hint: cliResult.error?.message ?? null,
+            });
+            models.push(
+              ...cliResult.models.map((id) => ({
+                id,
+                label: id,
+                kind: entry.kind,
+                provider: entry.id,
+                supportsImages: entry.imageModelIds.has(id),
+              })),
+            );
+            continue;
+          }
           const provider = await resolveExecutionProvider(
             database,
             entry.id,

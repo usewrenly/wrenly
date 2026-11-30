@@ -45,7 +45,7 @@ export async function lockMaintenanceOwner(
   projectId: string,
   actor: AccessPrincipal,
 ): Promise<typeof projects.$inferSelect> {
-  await lockDatabaseQueues(tx);
+  await lockDatabaseQueues(tx, { wait: true });
   const [account] = await tx
     .select()
     .from(user)
@@ -337,7 +337,7 @@ export async function loadMaintenanceAuthority(
   z.uuid().parse(expectedRevision);
   try {
     return await database.transaction(async (tx) => {
-      await lockDatabaseQueues(tx);
+      await lockDatabaseQueues(tx, { wait: true });
       const [snapshot] = await tx
         .select()
         .from(productionRuntimeMaintenance)

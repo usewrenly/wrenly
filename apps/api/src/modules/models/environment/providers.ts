@@ -4,10 +4,14 @@
  * API keys stay server-side, while model IDs remain scoped to their provider.
  */
 
+import type { LocalCliTool } from "@wrenly/inference";
+
 export type ProviderKind = "local" | "cloud";
 
 export interface ProviderDef {
   networkScope?: "local" | "cloud";
+  protocol?: "ollama" | "openai-compatible" | "local-cli";
+  cliTool?: LocalCliTool;
   /** Stable id the browser sends back as the model override's provider. */
   id: string;
   /** Human label for the settings page / picker groups. */

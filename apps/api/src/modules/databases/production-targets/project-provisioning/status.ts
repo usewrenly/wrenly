@@ -30,7 +30,7 @@ export async function readProjectProductionCreation(
   try {
     return await accessContext.run({ principal }, () =>
       database.transaction(async (tx) => {
-        await lockDatabaseQueues(tx);
+        await lockDatabaseQueues(tx, { wait: true });
         await requireProductionProjectOwner(tx, projectId, principal);
         const [project] = await tx
           .select({ revision: projects.accessRevision })

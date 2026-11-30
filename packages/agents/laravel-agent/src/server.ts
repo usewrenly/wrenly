@@ -12,7 +12,7 @@ import {
   ListToolsRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js'
 import { generateApp, editApp } from './index'
-import { EditContractError } from '@wrenly/inference'
+import { EditContractError, GenerationContractError } from '@wrenly/inference'
 
 // ─── MCP Server definition ────────────────────────────────────────────────────
 
@@ -89,8 +89,18 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       const result = await editApp(request.params.arguments)
       return { content: [{ type: 'text', text: JSON.stringify(result) }] }
     } catch (error) {
-      return { isError: true, structuredContent: { error: { code: error instanceof EditContractError ? error.code : 'edit_model_error' } },
-        content: [{ type: 'text', text: 'Laravel editing failed. Validate the complete revision and model configuration.' }] }
+      return {
+        isError: true,
+        structuredContent: {
+          error: {
+            code:
+              error instanceof EditContractError || error instanceof GenerationContractError
+                ? error.code
+                : 'edit_model_error',
+          },
+        },
+        content: [{ type: 'text', text: 'Laravel editing failed. Validate the complete revision and model configuration.' }],
+      }
     }
   }
   if (request.params.name !== 'generate_app') {
@@ -101,9 +111,17 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     // Treat tool arguments as untrusted even when the caller is our own API.
     const result = await generateApp(request.params.arguments)
     return { content: [{ type: 'text', text: JSON.stringify(result) }] }
-  } catch {
+  } catch (error) {
     // Provider bodies and generated source must never become protocol diagnostics.
-    return { isError: true, content: [{ type: 'text', text: 'Laravel generation failed. Check the selected model and complete source response.' }] }
+    return {
+      isError: true,
+      structuredContent: {
+        error: {
+          code: error instanceof GenerationContractError ? error.code : 'generation_model_error',
+        },
+      },
+      content: [{ type: 'text', text: 'Laravel generation failed. Check the selected model and complete source response.' }],
+    }
   }
 })
 

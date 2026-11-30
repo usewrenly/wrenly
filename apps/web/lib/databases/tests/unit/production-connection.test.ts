@@ -55,6 +55,14 @@ test("connection lookup is read-only and validates saved server facts", async ()
       async () => new Response(null, { status: 404 }),
     ),
   ).rejects.toMatchObject({ reason: "unknown" });
+  await expect(
+    readProductionConnection(
+      signal,
+      input.requestId,
+      async () =>
+        Response.json({ error: "Connection request not found." }, { status: 404 }),
+    ),
+  ).rejects.toMatchObject({ reason: "not_found" });
 });
 test("setup validates before sending secrets and retains unknown acknowledgements", async () => {
   let calls = 0;
@@ -88,6 +96,20 @@ test("setup validates before sending secrets and retains unknown acknowledgement
       async () => new Response(null, { status: 409 }),
     ),
   ).rejects.toMatchObject({ reason: "rejected" });
+  await expect(
+    submitProductionConnection(
+      input,
+      signal,
+      async () =>
+        Response.json(
+          { error: "Finish or review the saved connection check first." },
+          { status: 409 },
+        ),
+    ),
+  ).rejects.toMatchObject({
+    reason: "rejected",
+    message: "Finish or review the saved connection check first.",
+  });
 });
 
 test("interrupted check acknowledgement cannot confirm another connection", async () => {

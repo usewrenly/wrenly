@@ -2,6 +2,7 @@
 /** Owner setup keeps secret fields in component memory and stores only a pending request UUID. */
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
+import { RefreshCwIcon } from "lucide-react";
 import { ProductionRuntimeHostInput } from "@wrenly/db/production-host-contract";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -9,10 +10,33 @@ import {
   readProductionHost,
   submitProductionHost,
   acknowledgeProductionHost,
+  formatHostValidationError,
   ProductionHostError,
   type HostState,
 } from "@/lib/databases/production-host";
 const POLL_MS = 1500;
+
+function statusBadgeStyle(status: HostState["status"] | undefined): string {
+  if (status === "verified")
+    return "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300";
+  if (status === "queued" || status === "checking")
+    return "border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300";
+  if (status === "needs_review")
+    return "border-amber-500/35 bg-amber-500/10 text-amber-800 dark:text-amber-300";
+  if (status === "failed")
+    return "border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-300";
+  return "border-[var(--color-border-2)] bg-[var(--color-surface-2)] text-[var(--color-text-2)]";
+}
+
+function statusLabel(status: HostState["status"] | undefined): string {
+  if (status === "verified") return "Verified";
+  if (status === "queued") return "Queued";
+  if (status === "checking") return "Checking…";
+  if (status === "needs_review") return "Needs review";
+  if (status === "failed") return "Failed";
+  return "Not connected";
+}
+
 export function ProductionHostSetup({
   actorId,
 }: {
@@ -35,7 +59,23 @@ export function ProductionHostSetup({
         const stored = sessionStorage.getItem(storageKey);
         const id = stored === null ? undefined : z.uuid().parse(stored);
         setPending(id ?? null);
-        const current = await readProductionHost(active.signal, id);
+        let current: HostState | null;
+        try {
+          current = await readProductionHost(active.signal, id);
+        } catch (error) {
+          if (
+            id &&
+            error instanceof ProductionHostError &&
+            error.reason === "not_found"
+          ) {
+            // The server confirmed this request ID was never saved; clear stale browser lock.
+            sessionStorage.removeItem(storageKey);
+            setPending(null);
+            current = await readProductionHost(active.signal);
+          } else {
+            throw error;
+          }
+        }
         if (active.signal.aborted) return;
         setState(current);
         setReady(true);
@@ -50,7 +90,15 @@ export function ProductionHostSetup({
           }, POLL_MS);
       } catch (error) {
         if (!active.signal.aborted) {
-          setReady(false);
+          if (
+            error instanceof ProductionHostError &&
+            error.reason === "unavailable"
+          ) {
+            setReady(false);
+          } else if (error instanceof z.ZodError) {
+            sessionStorage.removeItem(storageKey);
+            setPending(null);
+          }
           setMessage(
             error instanceof ProductionHostError
               ? error.message
@@ -69,8 +117,14 @@ export function ProductionHostSetup({
     const active = controller.current;
     if (!active || active.signal.aborted || busy || !ready || pending) return;
     setBusy(true);
+    setMessage(null);
+    let storedRequest = false;
     try {
       const fields = new FormData(form);
+      const rawPrivateKey = String(fields.get("privateKey") ?? "")
+        .replace(/\r\n/g, "\n")
+        .trim();
+      const privateKey = rawPrivateKey ? `${rawPrivateKey}\n` : "";
       const value = ProductionRuntimeHostInput.parse({
         requestId: crypto.randomUUID(),
         expectedConnectionId: state?.connectionId ?? null,
@@ -82,20 +136,36 @@ export function ProductionHostSetup({
           user: String(fields.get("user") ?? "").trim(),
           hostKey: String(fields.get("hostKey") ?? "").trim(),
         },
-        privateKey: String(fields.get("privateKey") ?? ""),
+        privateKey,
       });
       sessionStorage.setItem(storageKey, value.requestId);
       setPending(value.requestId);
+      storedRequest = true;
       await submitProductionHost(value, active.signal);
       form.reset();
       if (!active.signal.aborted) setReload((v) => v + 1);
     } catch (error) {
-      if (!active.signal.aborted)
-        setMessage(
-          error instanceof ProductionHostError
-            ? error.message
-            : "Review the fields and confirmation. No new request will be sent until saved status is checked.",
-        );
+      if (active.signal.aborted) return;
+      if (error instanceof z.ZodError) {
+        setMessage(formatHostValidationError(error));
+        return;
+      }
+      if (
+        error instanceof ProductionHostError &&
+        error.reason === "rejected"
+      ) {
+        if (storedRequest) {
+          sessionStorage.removeItem(storageKey);
+          setPending(null);
+        }
+        setMessage(error.message);
+        return;
+      }
+      setMessage(
+        error instanceof ProductionHostError
+          ? error.message
+          : "Review the fields and confirmation before saving.",
+      );
     } finally {
       if (!active.signal.aborted) setBusy(false);
     }
@@ -110,6 +180,7 @@ export function ProductionHostSetup({
     )
       return;
     setBusy(true);
+    setMessage(null);
     try {
       await acknowledgeProductionHost(state.connectionId, active.signal);
       if (!active.signal.aborted) setReload((v) => v + 1);
@@ -122,76 +193,116 @@ export function ProductionHostSetup({
       if (!active.signal.aborted) setBusy(false);
     }
   }
-  const checking = state && ["queued", "checking"].includes(state.status);
+  const checking = Boolean(
+    state && ["queued", "checking"].includes(state.status),
+  );
   return (
     <article className="connection-card">
       <div className="grid w-full gap-4">
-        <div>
-          <h2>Database-backed deployment host</h2>
-          <p>
-            Connect the private machine where Coolify runs your published apps.
-            Its fixed Wrenly helper delivers database access without exposing
-            credentials to generated source.
-          </p>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2>Deployment host (Coolify server)</h2>
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium ${statusBadgeStyle(state?.status)}`}
+              >
+                {checking ? (
+                  <RefreshCwIcon size={11} className="animate-spin" aria-hidden="true" />
+                ) : null}
+                <span>{statusLabel(state?.status)}</span>
+              </span>
+            </div>
+            <p>
+              The Linux server where Coolify runs your published apps. Wrenly
+              connects over SSH so live apps reach their database securely
+              without putting passwords in your app&apos;s code.
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={busy}
+            className="shrink-0"
+            onClick={() => setReload((v) => v + 1)}
+          >
+            Check saved status
+          </Button>
         </div>
         {state ? (
-          <p role="status">
-            Connection: {state.status} · {state.target.host}
+          <div
+            role="status"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)] px-3.5 py-2.5 text-xs text-[var(--color-text-2)]"
+          >
+            <span className="font-medium text-[var(--color-text-1)]">
+              Connection: {state.status} · {state.target.host}:{state.target.port}
+            </span>
+            <span className="font-mono">
+              Server {state.serverId}
+              {state.verified
+                ? ` · ${state.verified.architecture} · helper v${state.verified.helperVersion}`
+                : ""}
+            </span>
+          </div>
+        ) : null}
+        {message ? (
+          <p
+            role="alert"
+            className="rounded-lg border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-sm text-red-700 dark:text-red-300"
+          >
+            {message}
           </p>
         ) : null}
-        {message ? <p role="alert">{message}</p> : null}
         {pending ? (
-          <p role="status">
-            A saved request needs confirmation. Check its status before making
-            another connection request.
+          <p
+            role="status"
+            className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 text-sm text-amber-800 dark:text-amber-300"
+          >
+            A saved request needs confirmation. Click &ldquo;Check saved
+            status&rdquo; above before submitting another request.
           </p>
         ) : null}
-        <Button
-          variant="outline"
-          disabled={busy}
-          onClick={() => setReload((v) => v + 1)}
-        >
-          Check saved status
-        </Button>
         {state?.status === "needs_review" ? (
-          <div className="grid gap-3">
-            <p>
-              The read-only check was interrupted. Close that check before
-              reviewing a fresh connection request. This does not repeat
-              verification or alter project data.
+          <div className="grid gap-3 rounded-lg border border-amber-500/35 bg-amber-500/10 p-4 text-sm">
+            <p className="m-0 text-amber-900 dark:text-amber-200">
+              The host check was interrupted or timed out. Close that
+              interrupted check before trying again.
             </p>
-            <Button
-              variant="outline"
-              disabled={busy}
-              onClick={() => {
-                void acknowledge();
-              }}
-            >
-              Acknowledge interrupted check
-            </Button>
+            <div>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy}
+                onClick={() => {
+                  void acknowledge();
+                }}
+              >
+                Acknowledge interrupted check
+              </Button>
+            </div>
           </div>
         ) : null}
         {ready && !pending && !checking && state?.status !== "needs_review" ? (
           <form
-            className="grid gap-4"
+            className="grid gap-4 border-t border-[var(--color-border)] pt-4"
             onSubmit={(event) => {
               event.preventDefault();
               void submit(event.currentTarget);
             }}
           >
             <div className="grid gap-4 sm:grid-cols-2">
-              <label className="grid gap-2">
+              <label className="grid gap-1.5 text-sm font-medium">
                 Private deployment hostname
                 <Input
                   name="host"
                   required
                   maxLength={253}
-                  placeholder="apps.internal.example"
+                  placeholder="host.docker.internal"
                   autoComplete="off"
                   defaultValue={state?.target.host}
                 />
               </label>
-              <label className="grid gap-2">
+              <label className="grid gap-1.5 text-sm font-medium">
                 Port
                 <Input
                   name="port"
@@ -202,7 +313,7 @@ export function ProductionHostSetup({
                   defaultValue={state?.target.port ?? 22}
                 />
               </label>
-              <label className="grid gap-2">
+              <label className="grid gap-1.5 text-sm font-medium">
                 Coolify server ID
                 <Input
                   name="serverId"
@@ -212,12 +323,18 @@ export function ProductionHostSetup({
                   autoComplete="off"
                 />
               </label>
-              <label className="grid gap-2">
+              <label className="grid gap-1.5 text-sm font-medium">
                 SSH user
-                <Input name="user" required maxLength={63} autoComplete="off" />
+                <Input
+                  name="user"
+                  required
+                  maxLength={63}
+                  defaultValue={state?.target.user}
+                  autoComplete="off"
+                />
               </label>
             </div>
-            <label className="grid gap-2">
+            <label className="grid gap-1.5 text-sm font-medium">
               Verified Ed25519 host public key
               <Input
                 name="hostKey"
@@ -228,25 +345,25 @@ export function ProductionHostSetup({
                 autoComplete="off"
               />
             </label>
-            <label className="grid gap-2">
+            <label className="grid gap-1.5 text-sm font-medium">
               OpenSSH private key
               <textarea
                 name="privateKey"
                 required
                 maxLength={16384}
                 rows={5}
-                className="rounded-lg border border-input bg-transparent p-3 font-mono text-sm"
+                className="rounded-lg border border-input bg-transparent p-3 font-mono text-sm font-normal"
                 autoComplete="off"
                 spellCheck={false}
               />
             </label>
-            <p className="text-sm text-[var(--color-text-2)]">
-              Verify the host public key directly on your deployment machine.
-              The private key is encrypted on this instance; it is never shown
-              again. Install the fixed Wrenly helper before checking this host.
+            <p className="text-xs text-[var(--color-text-2)]">
+              Install the fixed Wrenly helper on your deployment machine first.
+              The private key stays encrypted on this instance and is never
+              shown again.
             </p>
-            <label className="flex items-start gap-3">
-              <input name="confirm" type="checkbox" required />
+            <label className="flex items-start gap-3 text-sm">
+              <input name="confirm" type="checkbox" required className="mt-0.5" />
               <span>
                 I have reviewed this deployment host and authorize a connection
                 check.
@@ -254,7 +371,7 @@ export function ProductionHostSetup({
             </label>
             <div className="flex justify-end">
               <Button type="submit" disabled={busy}>
-                {busy ? "Saving…" : "Save and check connection"}
+                {busy ? "Saving & checking…" : "Save and check connection"}
               </Button>
             </div>
           </form>

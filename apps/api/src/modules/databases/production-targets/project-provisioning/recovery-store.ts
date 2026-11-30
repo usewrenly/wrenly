@@ -96,7 +96,7 @@ export async function admitProductionProvisionReview(
   const input = ReviewInput.parse(raw);
   return accessContext.run({ principal: actor }, () =>
     database.transaction(async (tx) => {
-      await lockDatabaseQueues(tx);
+      await lockDatabaseQueues(tx, { wait: true });
       await requireProductionProjectOwner(
         tx,
         projectId,
@@ -217,7 +217,7 @@ export async function claimProductionProvisionReview(
   database: Connection,
 ): Promise<ProductionProvisionReviewClaim | null> {
   return database.transaction(async (tx) => {
-    await lockDatabaseQueues(tx);
+    await lockDatabaseQueues(tx, { wait: true });
     await tx
       .update(reviews)
       .set({
@@ -343,7 +343,7 @@ export async function loadProductionProvisionReview(
   );
   return accessContext.run({ principal: claim.principal }, () =>
     database.transaction(async (tx) => {
-      await lockDatabaseQueues(tx);
+      await lockDatabaseQueues(tx, { wait: true });
       const { review, original } = await claimed(tx, claim);
       const [server] = await tx
         .select()
@@ -388,7 +388,7 @@ export async function finishProductionProvisionReview(
   z.enum(["confirmed", "absent", "review", "interrupted"]).parse(outcome);
   return accessContext.run({ principal: claim.principal }, () =>
     database.transaction(async (tx) => {
-      await lockDatabaseQueues(tx);
+      await lockDatabaseQueues(tx, { wait: true });
       const { review, original } = await claimed(tx, claim);
       const status =
         outcome === "interrupted"
@@ -429,7 +429,7 @@ export async function resumeProductionProvision(
   const input = ResumeInput.parse(raw);
   return accessContext.run({ principal: actor }, () =>
     database.transaction(async (tx) => {
-      await lockDatabaseQueues(tx);
+      await lockDatabaseQueues(tx, { wait: true });
       await requireProductionProjectOwner(
         tx,
         projectId,

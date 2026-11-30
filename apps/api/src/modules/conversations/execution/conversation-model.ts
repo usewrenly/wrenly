@@ -4,7 +4,12 @@ import { attachmentPromptContent, type AttachmentWireContent } from "@wrenly/inf
  * Sends saved conversation evidence and subordinate skill guidance, then validates a bounded non-streaming decision.
  * The model cannot choose project IDs, credentials or execution settings; Plan cannot propose a build.
  */
-import { parseSkillGuidance, SKILL_AUTHORITY } from "@wrenly/inference";
+import {
+  classifyProviderHttpStatus,
+  GENERATION_ERROR_MESSAGES,
+  parseSkillGuidance,
+  SKILL_AUTHORITY,
+} from "@wrenly/inference";
 import { z } from "zod";
 import type { ProviderDef } from "../../models/environment/providers";
 import {
@@ -123,8 +128,11 @@ export async function inferConversationDecision(
     });
     if (!response.ok) {
       void response.body?.cancel().catch(() => {});
+      const code = classifyProviderHttpStatus(response.status);
       throw new ConversationModelError(
-        "The model provider rejected the request. Check its configuration and selected model, then retry explicitly.",
+        code === "provider_request_rejected"
+          ? "The model provider rejected the request. Check its configuration and selected model, then retry explicitly."
+          : GENERATION_ERROR_MESSAGES[code],
       );
     }
     const length = response.headers.get("content-length");
