@@ -21,8 +21,8 @@ import type { ProfilePictureHandlers } from "./modules/auth/profile/pictures/pro
 import type { ProjectSettingsHandlers } from "./modules/projects/settings/settings-http"
 import type { DatabaseCommandHandlers } from "./modules/databases/http/command-handlers"
 import type { ProviderConfigurationHandlers } from './modules/models/configuration/provider-configuration-http'
-import type { OpenRouterOAuthHandlers } from './modules/models/oauth/openrouter-pkce-http'
 import type { ModelSettingsHandlers } from './modules/models/settings/model-settings-http'
+import type { OpenRouterOAuthHandlers } from './modules/models/oauth/openrouter-pkce-http'
 import type { CatalogHandlers } from './modules/models/catalog/provider-catalog-http'
 import type { InvitationHandlers } from './modules/auth/invitations/invitation-http'
 import type { LegacyRecoveryHandlers } from './modules/auth/recovery/legacy-project-recovery-http'
@@ -68,9 +68,9 @@ export interface ApiHandlers {
   projectSettings?: ProjectSettingsHandlers
   transcription?: ReturnType<typeof createTranscriptionHttpHandlers>
   providerConfiguration?: ProviderConfigurationHandlers
-  openRouterOAuth?: OpenRouterOAuthHandlers
   databaseCapacity?: CapacityHandlers
   modelSettings?: ModelSettingsHandlers
+  openRouterOAuth?: OpenRouterOAuthHandlers
   catalog?: CatalogHandlers
   invitations?: InvitationHandlers
   legacyRecovery?: LegacyRecoveryHandlers

@@ -3,6 +3,7 @@
  * Checks only saved/environment services under bounded concurrency/deadline, with safe unavailable states.
  * Registry entries are not installed models; discovery never changes defaults or redirects saved credentials.
  */
+import { parseLocalCliTool, probeLocalCli } from "@wrenly/inference";
 import { eq, isNull } from "drizzle-orm";
 import type { db } from "@wrenly/db";
 import {
@@ -26,7 +27,6 @@ import {
 } from "../transport/provider-probe";
 import { getAvailableCatalog } from "../catalog/provider-catalog-store";
 import type { CatalogSnapshot } from "../catalog/provider-catalog";
-import { parseLocalCliTool, probeLocalCli } from "@wrenly/inference";
 
 interface ModelCapabilitiesMeta {
   contextWindow?: number;
