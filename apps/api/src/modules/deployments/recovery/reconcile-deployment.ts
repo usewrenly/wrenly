@@ -1,3 +1,4 @@
+import { verifyUncreatedOrganizationReplacement } from "./uncreated-organization";
 /**
  * Operator-only publishing reconciliation command.
  * Requires explicit confirmation and verifies saved remote identities after local work settles.
@@ -27,6 +28,18 @@ if (import.meta.main) {
     Awaited<ReturnType<typeof acquireDeploymentExecutorLock>> | undefined;
   try {
     const args = Bun.argv.slice(2);
+    const replacementFlag = "--replace-uncreated-organization";
+    const replacementIndex = args.indexOf(replacementFlag);
+    let replacementOrganization: string | undefined;
+    if (replacementIndex !== -1) {
+      replacementOrganization = z
+        .string()
+        .regex(/^[a-zA-Z0-9_-]{1,100}$/)
+        .parse(args[replacementIndex + 1]);
+      args.splice(replacementIndex, 2);
+      if (args.includes(replacementFlag))
+        throw new Error("Duplicate replacement flag.");
+    }
     const absenceFlag = "--confirm-no-remote-application";
     const absent = args.includes(absenceFlag);
     const positional = args.filter((value) => value !== absenceFlag);
@@ -41,7 +54,7 @@ if (import.meta.main) {
       confirmation !== "--confirm-remote-settled"
     )
       throw new Error(
-        "Usage: bun run reconcile-deployment DEPLOYMENT_UUID --confirm-remote-settled [LOST_APPLICATION_UUID|-] [LOST_JOB_UUID|-] [--confirm-no-remote-application]",
+        "Usage: bun run reconcile-deployment DEPLOYMENT_UUID --confirm-remote-settled [LOST_APPLICATION_UUID|-] [LOST_JOB_UUID|-] [--confirm-no-remote-application] [--replace-uncreated-organization ORGANIZATION]",
       );
     const environment = parseApiEnvironment({
       ...process.env,
@@ -56,7 +69,11 @@ if (import.meta.main) {
         "Configure publishing provider credentials before reconciliation.",
       );
     const { db } = await import("@wrenly/db");
-    const original = await loadInterruptedDeployment(db, id!);
+    const original = await loadInterruptedDeployment(
+      db,
+      id!,
+      Boolean(replacementOrganization),
+    );
     lock = await acquireDeploymentExecutorLock({
       deploymentId: id!,
       token: crypto.randomUUID(),
@@ -90,6 +107,18 @@ if (import.meta.main) {
       token: environment.WRENLY_GIT_TOKEN!,
       authentication: "token",
     });
+    if (replacementOrganization) {
+      if (replacementOrganization !== environment.WRENLY_GIT_ORG)
+        throw new Error(
+          "Replacement must match the reviewed configured organization.",
+        );
+      await verifyUncreatedOrganizationReplacement(
+        git,
+        resources.repositoryOwner,
+        replacementOrganization,
+        signal,
+      );
+    }
     const repository = await readPrivateRepository(
       git,
       resources.repositoryOwner,
@@ -97,6 +126,10 @@ if (import.meta.main) {
       resources.repositoryId ?? undefined,
       signal,
     );
+    if (replacementOrganization && repository)
+      throw new Error(
+        "Original repository exists; target replacement is forbidden.",
+      );
     if (
       !repository &&
       (resources.repositoryId ||
@@ -207,6 +240,7 @@ if (import.meta.main) {
       await cleanupUnacknowledgedArtifactImages(id!);
     lock.assertHeld();
     await finishInterruptedReconciliation(db, original, {
+      ...(replacementOrganization ? { replacementOrganization } : {}),
       repositoryId: repository?.id ?? null,
       applicationId: appId,
       jobId,

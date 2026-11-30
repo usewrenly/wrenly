@@ -18,6 +18,7 @@ import { DeploymentStoreError } from "./deployment-store";
 export async function loadInterruptedDeployment(
   database: typeof db,
   id: string,
+  replaceOrganization = false,
 ): Promise<{
   deployment: typeof deployments.$inferSelect;
   resources: typeof deploymentResources.$inferSelect;
@@ -37,7 +38,7 @@ export async function loadInterruptedDeployment(
         409,
         "Reconciliation requires an interrupted operation settled for at least 65 seconds.",
       );
-    if (!permitsPreRuntimeReconciliation(deployment))
+    if (!permitsPreRuntimeReconciliation(deployment, replaceOrganization))
       throw new DeploymentStoreError(
         409,
         "Database-backed publishing requires its runtime recovery review; stateless reconciliation cannot release it.",
@@ -68,6 +69,7 @@ export async function finishInterruptedReconciliation(
     repositoryId: string | null;
     applicationId: string | null;
     jobId: string | null;
+    replacementOrganization?: string;
   },
 ): Promise<void> {
   try {
@@ -82,7 +84,13 @@ export async function finishInterruptedReconciliation(
         .from(deploymentResources)
         .where(eq(deploymentResources.projectId, original.deployment.projectId))
         .for("update");
-      if (current && !permitsPreRuntimeReconciliation(current))
+      if (
+        current &&
+        !permitsPreRuntimeReconciliation(
+          current,
+          Boolean(verified.replacementOrganization),
+        )
+      )
         throw new DeploymentStoreError(
           409,
           "Production runtime recovery must inspect all saved effects before releasing publishing.",
@@ -106,9 +114,41 @@ export async function finishInterruptedReconciliation(
           409,
           "Deployment changed during reconciliation.",
         );
+      if (verified.replacementOrganization) {
+        const attempts = await transaction
+          .select({ id: deployments.id })
+          .from(deployments)
+          .where(eq(deployments.projectId, current.projectId));
+        if (
+          attempts.length !== 1 ||
+          attempts[0]?.id !== current.id ||
+          !/^[a-zA-Z0-9_-]{1,100}$/.test(verified.replacementOrganization) ||
+          current.errorCode !== "SOURCE_SYNC_FAILED" ||
+          current.mutationIntent?.kind !== "create_repository" ||
+          resources.repositoryId ||
+          resources.gitDeployKeyId ||
+          resources.encryptedDeployPrivateKey ||
+          resources.coolifyPrivateKeyUuid ||
+          resources.coolifyApplicationUuid ||
+          verified.repositoryId ||
+          verified.applicationId ||
+          verified.jobId ||
+          current.gitCommitSha ||
+          current.artifactImageId ||
+          current.registryDigest ||
+          current.remoteDeploymentUuid
+        )
+          throw new DeploymentStoreError(
+            409,
+            "Only an untouched first publication can change organization.",
+          );
+      }
       await transaction
         .update(deploymentResources)
         .set({
+          ...(verified.replacementOrganization
+            ? { repositoryOwner: verified.replacementOrganization }
+            : {}),
           repositoryId: verified.repositoryId,
           coolifyApplicationUuid: verified.applicationId,
           updatedAt: new Date(),
