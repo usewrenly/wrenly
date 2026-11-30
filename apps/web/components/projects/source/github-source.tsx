@@ -2,14 +2,15 @@
 /** Owner source controls preserve one reviewed request across lost acknowledgements. */
 import { useRef, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, Search, ChevronDown, Check } from "lucide-react";
 import { z } from "zod";
 import { authClient } from "@/lib/auth/auth-client";
 import { apiFetch } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ChoiceSelect } from "@/components/ui/choice-select";
+import styles from "./github-import.module.css";
 import {
   Dialog,
   DialogContent,
@@ -141,6 +142,8 @@ function SourceFlow({
     [busy, setBusy] = useState(false),
     [error, setError] = useState<string | null>(null),
     [uncertain, setUncertain] = useState(false);
+  const [repositorySearch, setRepositorySearch] = useState("");
+  const [repositoryOpen, setRepositoryOpen] = useState(false);
   const [branch, setBranch] = useState(
     `wrenly/${projectId.slice(0, 8)}-${buildId.slice(0, 8)}`,
   );
@@ -272,7 +275,13 @@ function SourceFlow({
   const riskFlags = status.data?.origin?.repository.riskFlags ?? [];
   return (
     <>
-      <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
+      <Button
+        variant="outline"
+        size="sm"
+        className={styles.trigger}
+        onClick={() => setOpen(true)}
+      >
+        <Image src="/connectors/github.svg" alt="" width={14} height={14} />
         <span>GitHub source</span>
         {riskAcknowledged && (
           <span
@@ -294,9 +303,17 @@ function SourceFlow({
           if (!busy) setOpen(value);
         }}
       >
-        <DialogContent className="sm:max-w-[700px] max-h-[85vh] overflow-y-auto">
+        <DialogContent className={`sm:max-w-[760px] ${styles.content}`}>
           <DialogHeader>
-            <DialogTitle>Project source</DialogTitle>
+            <div className={styles.mark}>
+              <Image
+                src="/connectors/github.svg"
+                alt=""
+                width={22}
+                height={22}
+              />
+            </div>
+            <DialogTitle>Connect your project source</DialogTitle>
             <DialogDescription>
               Review saved source before creating a new GitHub branch. This does
               not publish your running app.
@@ -447,16 +464,111 @@ function SourceFlow({
                           Load repositories
                         </Button>
                       </div>
-                      <ChoiceSelect
-                        label="Repository"
-                        value={repositoryId || null}
-                        options={repositories.map((repo) => ({
-                          value: repo.id,
-                          label: `${repo.owner}/${repo.name}`,
-                        }))}
-                        onChange={setRepositoryId}
-                        disabled={busy || !repositories.length}
-                      />
+                      <div className="relative space-y-2">
+                        <p className="text-sm font-medium">Repository</p>
+                        <button
+                          type="button"
+                          className={styles.repoTrigger}
+                          aria-expanded={repositoryOpen}
+                          aria-haspopup="listbox"
+                          disabled={busy || !repositories.length}
+                          onClick={() => setRepositoryOpen((value) => !value)}
+                        >
+                          <span className={styles.repoTriggerMain}>
+                            <Image
+                              src="/connectors/github.svg"
+                              alt=""
+                              width={16}
+                              height={16}
+                            />
+                            {repositories.find(
+                              (repo) => repo.id === repositoryId,
+                            )
+                              ? repositories
+                                  .filter((repo) => repo.id === repositoryId)
+                                  .map((repo) => `${repo.owner}/${repo.name}`)
+                              : "Select a repository…"}
+                          </span>
+                          <ChevronDown size={15} aria-hidden="true" />
+                        </button>
+                        {repositoryOpen && (
+                          <div className={styles.repoMenu}>
+                            <div className={styles.repoSearchWrap}>
+                              <Search size={14} aria-hidden="true" />
+                              <input
+                                type="search"
+                                autoFocus
+                                className={styles.repoSearchInput}
+                                aria-label="Search repositories"
+                                placeholder="Search repositories by owner or name…"
+                                value={repositorySearch}
+                                maxLength={200}
+                                onChange={(event) =>
+                                  setRepositorySearch(event.target.value)
+                                }
+                                onKeyDown={(event) => {
+                                  if (event.key === "Escape")
+                                    setRepositoryOpen(false);
+                                }}
+                              />
+                            </div>
+                            <div
+                              className={styles.repoList}
+                              role="listbox"
+                              aria-label="Repositories"
+                            >
+                              {repositories
+                                .filter((repo) =>
+                                  `${repo.owner}/${repo.name}`
+                                    .toLowerCase()
+                                    .includes(repositorySearch.toLowerCase()),
+                                )
+                                .map((repo) => (
+                                  <button
+                                    type="button"
+                                    key={repo.id}
+                                    role="option"
+                                    aria-selected={repo.id === repositoryId}
+                                    className={styles.repoOption}
+                                    onClick={() => {
+                                      setRepositoryId(repo.id);
+                                      setRepositoryOpen(false);
+                                    }}
+                                  >
+                                    <span className={styles.repoOptionLeft}>
+                                      <Image
+                                        src="/connectors/github.svg"
+                                        alt=""
+                                        width={15}
+                                        height={15}
+                                      />
+                                      <span className={styles.repoOptionName}>
+                                        <span
+                                          className={styles.repoOptionOwner}
+                                        >
+                                          {repo.owner}/
+                                        </span>
+                                        <strong>{repo.name}</strong>
+                                      </span>
+                                    </span>
+                                    {repo.id === repositoryId && (
+                                      <Check size={14} aria-hidden="true" />
+                                    )}
+                                  </button>
+                                ))}
+                              {!repositories.some((repo) =>
+                                `${repo.owner}/${repo.name}`
+                                  .toLowerCase()
+                                  .includes(repositorySearch.toLowerCase()),
+                              ) && (
+                                <p className={styles.repoEmpty}>
+                                  No matching repositories found.
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                      </div>
                       <label className="block text-sm space-y-2">
                         Baseline branch or commit
                         <Input
