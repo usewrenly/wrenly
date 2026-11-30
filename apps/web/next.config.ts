@@ -7,9 +7,12 @@
 
 import type { NextConfig } from 'next'
 import { readApiOrigin } from './lib/configuration/api-origin'
+import { readWebOrigin } from './lib/configuration/web-origin'
 import { readDocumentationBase } from './lib/documentation-url'
 
 readDocumentationBase(process.env.NEXT_PUBLIC_DOCS_URL, process.env.NODE_ENV)
+// Public values are embedded in browser bundles; catch omissions before shipping a broken sign-in page.
+readWebOrigin(process.env.NEXT_PUBLIC_WEB_URL)
 
 const apiOrigin = readApiOrigin(process.env.NEXT_PUBLIC_API_URL)
 
