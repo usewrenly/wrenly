@@ -35,6 +35,7 @@ export function matchesRuntimeEnvironment(
   labels: Record<string, string>,
   deploymentId: string,
   service: "application" | "ingress",
+  expectedRoute?: string,
 ): boolean {
   const expected = entries(image), received = entries(actual);
   if (!expected || !received) return false;
@@ -64,6 +65,18 @@ export function matchesRuntimeEnvironment(
   const address = received.get("COOLIFY_SERVER_IP");
   if (!address || !isServerAddress(address)) return false;
   received.delete("COOLIFY_SERVER_IP");
+  if (received.has("COOLIFY_URL") || received.has("COOLIFY_FQDN")) {
+    if (service !== "ingress" || !expectedRoute) return false;
+    try {
+      const route = new URL(expectedRoute);
+      if (!["http:", "https:"].includes(route.protocol) || route.username || route.password ||
+          route.pathname !== "/" || route.search || route.hash ||
+          received.get("COOLIFY_URL") !== route.origin ||
+          received.get("COOLIFY_FQDN") !== route.host) return false;
+    } catch { return false; }
+    received.delete("COOLIFY_URL");
+    received.delete("COOLIFY_FQDN");
+  }
   // No prefix wildcard: NODE_OPTIONS, database URLs and all unknown additions fail.
   return received.size === 0;
 }

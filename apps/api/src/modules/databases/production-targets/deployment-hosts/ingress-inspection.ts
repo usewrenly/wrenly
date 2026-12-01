@@ -87,6 +87,7 @@ export function inspectProductionIngressContainer(
   raw: unknown,
   rawImage: unknown,
   scope: ProductionApplicationScope,
+  expectedRoute?: string,
 ): {
   containerId: string;
   imageId: string;
@@ -125,7 +126,7 @@ export function inspectProductionIngressContainer(
       Object.entries(labels).some(
         ([key, value]) => container.Config.Labels[key] !== value,
       ) ||
-      !matchesRuntimeEnvironment(container.Config.Env, image.Config.Env, container.Config.Labels, scope.deploymentId, "ingress") ||
+      !matchesRuntimeEnvironment(container.Config.Env, image.Config.Env, container.Config.Labels, scope.deploymentId, "ingress", expectedRoute) ||
       !same(container.Config.Entrypoint, [
         "bun",
         "--no-env-file",
@@ -219,6 +220,7 @@ export async function findRuntimeIngress(
         imageId: input.imageId,
         containerId: containerId!,
       },
+      input.expectedRoute,
     );
     for (const id of result.networkIds) {
       const network = z

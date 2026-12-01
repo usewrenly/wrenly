@@ -46,3 +46,20 @@ test("accepts DNS server metadata without allowing URLs or connection syntax", (
   for (const address of ["host.docker.internal", "server.example.com", "localhost", "10.0.2.15", "::1"]) expect(check(address)).toBe(true);
   for (const address of ["", "https://host", "host:22", "user@host", "host..internal", "-host", "host-", "host/path", "host name", "host\nname", "a".repeat(64), Array(5).fill("a".repeat(63)).join(".")]) expect(check(address)).toBe(false);
 });
+
+
+test("relay route metadata must match the independent route and never applies to applications", () => {
+  const base = [...image, ...metadata("ingress")];
+  const route = ["COOLIFY_URL=http://team.localhost", "COOLIFY_FQDN=team.localhost"];
+  const check = (fields: string[], expected = "http://team.localhost/", service: "application" | "ingress" = "ingress"): boolean =>
+    matchesRuntimeEnvironment([...base, ...fields], image, labels, deploymentId, service, expected);
+  expect(check(route)).toBe(true);
+  expect(check(route, "http://other.localhost")).toBe(false);
+  expect(check(route, "http://user:password@team.localhost")).toBe(false);
+  expect(check(route, "http://team.localhost/path")).toBe(false);
+  expect(check(route, "http://team.localhost", "application")).toBe(false);
+  expect(check(route.slice(0, 1))).toBe(false);
+  expect(check(route.slice(1))).toBe(false);
+  expect(check([...route, "DATABASE_URL=secret"])).toBe(false);
+  expect(matchesRuntimeEnvironment([...base, ...route], image, labels, deploymentId, "ingress")).toBe(false);
+});

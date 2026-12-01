@@ -242,6 +242,10 @@ export const ProductionRuntimeApplicationDiscovery =
 export const ProductionRuntimeIngressDiscovery =
   ProductionRuntimeApplicationDiscovery.extend({
     action: z.literal("find-runtime-ingress"),
+    expectedRoute: z.string().max(2048).url().refine(value => {
+      const url = new URL(value);
+      return ["http:", "https:"].includes(url.protocol) && !url.username && !url.password && url.pathname === "/" && !url.search && !url.hash;
+    }).optional(),
   });
 /** Maintenance restarts only the exact preserved broker; it never creates a replacement. */
 export const ProductionRuntimeBrokerRestart =
