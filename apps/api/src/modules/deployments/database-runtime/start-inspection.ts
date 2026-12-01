@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createHash } from "node:crypto";
 import {
   createDatabaseRuntimeComposition,
+  resolveDatabaseRuntimeComposition,
   discoverDatabaseRuntimeService,
   type DatabaseRuntimePlacement,
   verifyDatabaseRuntimeService,
@@ -97,7 +98,8 @@ export async function inspectProductionStartEffect(
   if (effect.step === "service-create") {
     if (runtime.placement.serverUuid !== b.serverId)
       throw new Error("Saved server placement changed.");
-    const composition = {
+    let composition = {
+      version: 2 as 1 | 2,
       deploymentId: b.deploymentId,
       projectId: b.projectId,
       resourceId: b.resourceId,
@@ -105,14 +107,17 @@ export async function inspectProductionStartEffect(
       ingressImage: runtime.images.ingressImage,
       framework: runtime.images.framework,
     };
-    const document = createDatabaseRuntimeComposition(composition).document;
     await input.assertHeld();
-    const serviceId = await discoverDatabaseRuntimeService(
-      runtime.client,
-      composition,
-      runtime.placement,
-      signal,
-    );
+    let serviceId: string | null;
+    try {
+      serviceId = await discoverDatabaseRuntimeService(runtime.client, composition, runtime.placement, signal);
+    } catch {
+      // Both checks are read-only and verify placement and the complete document.
+      // Older pending creations have no receipt from which to recover a version.
+      composition = { ...composition, version: 1 };
+      serviceId = await discoverDatabaseRuntimeService(runtime.client, composition, runtime.placement, signal);
+    }
+    const document = createDatabaseRuntimeComposition(composition).document;
     await input.assertHeld();
     signal.throwIfAborted();
     if (!serviceId)
@@ -147,14 +152,14 @@ export async function inspectProductionStartEffect(
     service.ingressRegistryDigest !== runtime.images.ingressImage.split("@")[1]
   )
     throw new Error("Original service images changed.");
-  const composition = {
+  const composition = resolveDatabaseRuntimeComposition({
     deploymentId: b.deploymentId,
     projectId: b.projectId,
     resourceId: b.resourceId,
     appImage: runtime.images.appImage,
     ingressImage: runtime.images.ingressImage,
     framework: runtime.images.framework,
-  };
+  }, service.compositionSha256);
   if (
     createHash("sha256")
       .update(createDatabaseRuntimeComposition(composition).document)

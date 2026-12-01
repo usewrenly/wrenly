@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createHash } from "node:crypto";
 import {
   createDatabaseRuntimeComposition,
+  resolveDatabaseRuntimeComposition,
   readDatabaseRuntimeServiceRoute,
   type DeploymentProviderClient,
 } from "@wrenly/deploy";
@@ -62,14 +63,14 @@ async function verifyRuntimeRoute(
   )
     throw new Error("Production route intent or images changed.");
   const ingressImageId = ImageId.parse(input.ingressImageId);
-  const composition = {
+  const composition = resolveDatabaseRuntimeComposition({
     deploymentId: binding.deploymentId,
     projectId: binding.projectId,
     resourceId: binding.resourceId,
     appImage: images.appImage,
     ingressImage: images.ingressImage,
     framework: images.framework,
-  };
+  }, service.compositionSha256);
   // Reconstructing also validates both digest references before any remote request.
   if (
     createHash("sha256")

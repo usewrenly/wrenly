@@ -63,3 +63,16 @@ test("relay route metadata must match the independent route and never applies to
   expect(check([...route, "DATABASE_URL=secret"])).toBe(false);
   expect(matchesRuntimeEnvironment([...base, ...route], image, labels, deploymentId, "ingress")).toBe(false);
 });
+
+test("generated ingress variables must match the independently verified domain and fixed port", () => {
+  const generated = ["SERVICE_URL_INGRESS=http://team.localhost", "SERVICE_FQDN_INGRESS=team.localhost", "SERVICE_URL_INGRESS_3000=http://team.localhost:3000", "SERVICE_FQDN_INGRESS_3000=team.localhost:3000"];
+  const check = (values: string[], service: "ingress" | "application" = "ingress", route = "http://team.localhost/"): boolean => matchesRuntimeEnvironment([...image, ...metadata(service), ...values], image, labels, deploymentId, service, route);
+  expect(check(generated)).toBe(true);
+  expect(check(generated, "application")).toBe(false);
+  expect(check(generated, "ingress", "http://other.localhost/")).toBe(false);
+  for (let index = 0; index < generated.length; index++) {
+    expect(check(generated.map((value, i) => i === index ? `${value}/wrong` : value))).toBe(false);
+  }
+  expect(check([...generated, "SERVICE_URL_APPLICATION=http://team.localhost"])).toBe(false);
+  expect(check([...generated, "SERVICE_URL_INGRESS_4000=http://team.localhost:4000"])).toBe(false);
+});

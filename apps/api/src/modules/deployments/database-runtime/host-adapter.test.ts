@@ -209,6 +209,7 @@ test("service effects send only the frozen composition and refuse retargeting be
     environmentName: "production",
   };
   const document = createDatabaseRuntimeComposition({
+    version: 2,
     deploymentId: f.binding.deploymentId,
     projectId: f.binding.projectId,
     resourceId: f.binding.resourceId,
@@ -233,6 +234,10 @@ test("service effects send only the frozen composition and refuse retargeting be
           name: `wrenly-${f.binding.deploymentId}`,
           docker_compose_raw: document,
           connect_to_docker_network: false,
+          applications: [
+            { name: "application", fqdn: null },
+            { name: "ingress", fqdn: "https://app.example.test" },
+          ],
         };
       return { message: "Service starting request queued." };
     },
@@ -289,7 +294,7 @@ test("service effects send only the frozen composition and refuse retargeting be
       },
       placement,
     }),
-  ).rejects.toThrow("could not be confirmed");
+  ).rejects.toThrow("Saved Production composition");
   expect(calls).toHaveLength(before);
   expect(
     (

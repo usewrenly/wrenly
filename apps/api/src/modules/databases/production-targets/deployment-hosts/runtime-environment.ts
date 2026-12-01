@@ -77,6 +77,20 @@ export function matchesRuntimeEnvironment(
     received.delete("COOLIFY_URL");
     received.delete("COOLIFY_FQDN");
   }
+  const generatedKeys = ["SERVICE_URL_INGRESS", "SERVICE_FQDN_INGRESS", "SERVICE_URL_INGRESS_3000", "SERVICE_FQDN_INGRESS_3000"];
+  if (generatedKeys.some(name => received.has(name))) {
+    if (service !== "ingress" || !expectedRoute) return false;
+    try {
+      const route = new URL(expectedRoute);
+      if (!["http:", "https:"].includes(route.protocol) || route.username || route.password ||
+          route.pathname !== "/" || route.search || route.hash || route.port) return false;
+      const values = [route.origin, route.host, `${route.origin}:3000`, `${route.host}:3000`];
+      for (const [index, name] of generatedKeys.entries()) {
+        if (received.has(name) && received.get(name) !== values[index]) return false;
+        received.delete(name);
+      }
+    } catch { return false; }
+  }
   // No prefix wildcard: NODE_OPTIONS, database URLs and all unknown additions fail.
   return received.size === 0;
 }
