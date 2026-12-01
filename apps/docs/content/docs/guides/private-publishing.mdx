@@ -83,3 +83,55 @@ empty runtime journal can use this command; any recorded runtime effect requires
 Production recovery procedure instead. After successful reconciliation, reload status
 and explicitly choose **Publish this revision** for a new attempt. Keep the failed
 attempt as history rather than editing its recorded outcome manually.
+
+### A Production service was never created
+
+If a database-backed publication stopped during service creation, do not repeatedly
+click Publish. A repository in Gitea proves the source upload succeeded; it does
+not prove that Coolify created or started the app.
+
+First check the project, environment and server identifiers against Coolify. If the
+configured project was deleted, correct `WRENLY_COOLIFY_PROJECT_UUID` to the intended
+existing project. Recovery permits that correction only when the old project is
+absent and the replacement is visible to the same Coolify connection.
+
+After confirming that Coolify has finished handling the original request, run from
+`apps/api` in your installation:
+
+```bash
+bun run reconcile-absent-production-service DEPLOYMENT_UUID --confirm-remote-settled-and-service-absent
+```
+
+This checks the existing volumes, network and database broker, verifies the service
+is absent, and retains the old creation intent in the deployment history. It does
+not create a service, rerun migrations or clear an uncertain existing service.
+Only after successful verification, explicitly continue the saved publication:
+
+```bash
+bun run continue-production-publication DEPLOYMENT_UUID --confirm-continue-original-publication
+```
+
+If recovery cannot prove those conditions, keep the attempt interrupted and inspect
+the saved evidence. Do not delete database volumes to unblock publishing.
+
+### A stopped application during Production startup
+
+If publishing was interrupted while starting the application, do not publish again
+or reset its database. The instance owner can review the original stopped container:
+
+```bash
+bun run --cwd apps/api reconcile-stopped-production-startup DEPLOYMENT_UUID --confirm-stopped-application-new-startup
+```
+
+This checks the exact container, immutable image, service composition and completed
+resource steps. It preserves the uncertain startup in the deployment history and
+does not run migrations or deliver credentials. A running or changed container is
+refused. After that check succeeds, explicitly continue the same publication:
+
+```bash
+bun run --cwd apps/api continue-production-publication DEPLOYMENT_UUID --confirm-continue-original-publication
+```
+
+If either command fails, retain the saved evidence and inspect the failure before
+trying again. A successful connection check alone does not prove a published app
+can save and reload Production data.

@@ -119,3 +119,11 @@ test("absence is separate from refusal; wrappers, ambiguity, foreign placement a
     ).rejects.toThrow("No service was created or started");
   }
 });
+
+test("server UUID can prove absence when Coolify hides its internal ID, but cannot acknowledge an existing service", async () => {
+  const input = fixture();
+  input.responses["/api/v1/servers/server"] = { uuid: "server" };
+  await expect(discoverDatabaseRuntimeService(input.client, input.expected, input.placement, input.signal)).rejects.toThrow("No service was created or started");
+  input.responses["/api/v1/services"] = [];
+  expect(await discoverDatabaseRuntimeService(input.client, input.expected, input.placement, input.signal)).toBeNull();
+});

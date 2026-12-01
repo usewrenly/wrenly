@@ -319,6 +319,53 @@ test("lost broker/service/app starts use only read-only proofs and never send da
         },
       }),
     ).rejects.toThrow();
+    // Only a separately reviewed stopped container can satisfy the earlier service receipt.
+    const stoppedInput = {
+      ...input,
+      journal: {
+        ...input.journal,
+        startupRecoveries: [
+          {
+            effect: {
+              ...input.effect,
+              id: crypto.randomUUID(),
+              step: "application-start" as const,
+            },
+            recoveredAt: new Date().toISOString(),
+            containerId: "a".repeat(64),
+            imageId: images.appImageId,
+          },
+        ],
+      },
+      runtime,
+      send: async (request: Parameters<typeof send>[0]) => {
+        const reply = (await send(request)) as Record<string, unknown>;
+        return ProductionRuntimeHostRequest.parse(request.request).action ===
+          "find-runtime-application"
+          ? { ...reply, running: false }
+          : reply;
+      },
+    };
+    if (index === 5) {
+      expect((await inspectProductionSetupEffect(stoppedInput))?.step).toBe(
+        "service-start",
+      );
+      await expect(
+        inspectProductionSetupEffect({
+          ...stoppedInput,
+          journal: {
+            ...stoppedInput.journal,
+            startupRecoveries: stoppedInput.journal.startupRecoveries.map(
+              (item) => ({ ...item, containerId: "b".repeat(64) }),
+            ),
+          },
+        }),
+      ).rejects.toThrow();
+    } else if (index === 6) {
+      await expect(
+        inspectProductionSetupEffect(stoppedInput),
+      ).rejects.toThrow();
+    }
     if (index === 6)
       await expect(
         inspectProductionSetupEffect({
