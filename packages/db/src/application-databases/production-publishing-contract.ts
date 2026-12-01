@@ -202,9 +202,14 @@ export function validateProductionPublishingJournal(
   if (journal.retirement) {
     const retirement = journal.retirement;
     const service = journal.completed[SERVICE_CREATION_INDEX]?.fact;
+    const isUnreadyApplicationStart =
+      journal.completed.length === APPLICATION_START_INDEX &&
+      journal.pending?.step === "application-start";
+    const isUnconfirmedRouteVerify =
+      journal.completed.length === APPLICATION_START_INDEX + 1 &&
+      journal.pending?.step === "route-verify";
     if (
-      journal.completed.length !== APPLICATION_START_INDEX ||
-      journal.pending?.step !== "application-start" ||
+      (!isUnreadyApplicationStart && !isUnconfirmedRouteVerify) ||
       service?.step !== "service-create" ||
       service.serviceId !== retirement.serviceId
     )

@@ -344,3 +344,105 @@ test("retirement requires every independent proof and preserves the failed start
     }),
   ).toThrow();
 });
+
+test("retirement also accepts unconfirmed route-verify publications and rejects completed publications", () => {
+  const now = new Date();
+  const token = crypto.randomUUID();
+  const image = `sha256:${"a".repeat(64)}`;
+  const saved = binding();
+  let journal: ReturnType<typeof validateProductionPublishingJournal> = {
+    version: 1,
+    pending: null,
+    completed: [],
+  };
+  const facts = [
+    {
+      step: "http-volume",
+      name: `wrenly-deployment-http-${saved.deploymentId}`,
+      createdAt: now.toISOString(),
+    },
+    {
+      step: "database-volume",
+      name: `wrenly-deployment-db-${saved.deploymentId}`,
+      createdAt: now.toISOString(),
+    },
+    { step: "broker-network", networkId: "e".repeat(64) },
+    {
+      step: "broker-start",
+      containerId: "f".repeat(64),
+      imageId: image,
+      networkId: "e".repeat(64),
+      volumeName: `wrenly-deployment-db-${saved.deploymentId}`,
+    },
+    {
+      step: "service-create",
+      serviceId: "service",
+      compositionSha256: "1".repeat(64),
+      appImageId: image,
+      appRegistryDigest: image,
+      ingressRegistryDigest: `sha256:${"2".repeat(64)}`,
+    },
+    { step: "service-start", serviceId: "service" },
+    {
+      step: "application-start",
+      containerId: "3".repeat(64),
+      imageId: image,
+    },
+  ];
+  for (const fact of facts) {
+    journal = beginProductionPublishingEffect(saved, journal, token, now);
+    journal = acknowledgeProductionPublishingEffect(
+      saved,
+      journal,
+      { effect: journal.pending, fact, completedAt: now.toISOString() },
+      token,
+    );
+  }
+  journal = beginProductionPublishingEffect(saved, journal, token, now);
+  expect(journal.pending?.step).toBe("route-verify");
+  const retirement = {
+    requestId: crypto.randomUUID(),
+    startedAt: now.toISOString(),
+    applicationId: "3".repeat(64),
+    ingressId: "4".repeat(64),
+    serviceId: "service",
+    pending: null,
+    completed: [
+      "service-stop",
+      "broker-stop",
+      "verify-stopped",
+      "sessions-idle",
+    ].map((step) => ({
+      id: crypto.randomUUID(),
+      step,
+      verifiedAt: now.toISOString(),
+    })),
+    completedAt: now.toISOString(),
+  };
+  const unconfirmed = validateProductionPublishingJournal(saved, {
+    ...journal,
+    retirement,
+  });
+  expect(unconfirmed.completed).toHaveLength(7);
+
+  const completedJournal = acknowledgeProductionPublishingEffect(
+    saved,
+    journal,
+    {
+      effect: journal.pending,
+      fact: {
+        step: "route-verify",
+        url: "http://ingress-service.localhost/",
+        sourceSha256: saved.sourceSha256,
+      },
+      completedAt: now.toISOString(),
+    },
+    token,
+  );
+  expect(() =>
+    validateProductionPublishingJournal(saved, {
+      ...completedJournal,
+      retirement,
+    }),
+  ).toThrow("Retirement requires the original never-ready startup.");
+});

@@ -58,9 +58,13 @@ export function createPublicationRetirementServices(
     const b = saved.binding;
     const service = saved.journal.completed[4]?.fact;
     const broker = saved.journal.completed[3]?.fact;
+    const pending = saved.journal.pending;
     if (
-      saved.journal.pending?.step !== "application-start" ||
-      saved.journal.completed.length !== 6 ||
+      !pending ||
+      !((pending.step === "application-start" &&
+        saved.journal.completed.length === 6) ||
+        (pending.step === "route-verify" &&
+          saved.journal.completed.length === 7)) ||
       service?.step !== "service-create" ||
       broker?.step !== "broker-start"
     )
@@ -92,12 +96,12 @@ export function createPublicationRetirementServices(
       throw new Error("Original service identity changed.");
     const base = {
       version: 1,
-      nonce: saved.journal.retirement?.pending?.id ?? saved.journal.pending.id,
+      nonce: saved.journal.retirement?.pending?.id ?? pending.id,
       expectedDockerId: b.dockerId,
       deploymentId: b.deploymentId,
       projectId: b.projectId,
       resourceId: b.resourceId,
-      claimToken: saved.journal.pending.claimToken,
+      claimToken: pending.claimToken,
       confirmDurableIntent: true,
     };
     const send = async (request: unknown): Promise<unknown> => {
