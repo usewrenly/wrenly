@@ -15,7 +15,11 @@ import {
 import { parseProductionResourceBinding } from "@wrenly/db/production-resource-binding";
 import { assertProductionRuntimeIdle } from "@wrenly/db/production-project-provisioning";
 import { validateProductionProjectCredentials } from "@wrenly/db/production-project-credentials";
-import { discoverDatabaseRuntimeService } from "@wrenly/deploy";
+import {
+  discoverDatabaseRuntimeService,
+  resolveDatabaseRuntimeComposition,
+  readDatabaseRuntimeServiceRoute,
+} from "@wrenly/deploy";
 import type { ApiEnvironment } from "../../../config/api-environment";
 import type { PublicationRetirementServices } from "../recovery/retire-failed-production-publication";
 import { loadProductionPublishingRuntime } from "./store";
@@ -61,14 +65,17 @@ export function createPublicationRetirementServices(
       broker?.step !== "broker-start"
     )
       throw new Error("Only a never-ready startup can be retired.");
-    const composition = {
-      deploymentId: b.deploymentId,
-      projectId: b.projectId,
-      resourceId: b.resourceId,
-      appImage: runtime.images.appImage,
-      ingressImage: runtime.images.ingressImage,
-      framework: runtime.images.framework,
-    };
+    const composition = resolveDatabaseRuntimeComposition(
+      {
+        deploymentId: b.deploymentId,
+        projectId: b.projectId,
+        resourceId: b.resourceId,
+        appImage: runtime.images.appImage,
+        ingressImage: runtime.images.ingressImage,
+        framework: runtime.images.framework,
+      },
+      service.compositionSha256,
+    );
     const serviceId = await discoverDatabaseRuntimeService(
       runtime.client,
       composition,
@@ -140,11 +147,19 @@ export function createPublicationRetirementServices(
         imageId: runtime.images.appImageId,
       }),
     );
+    const expectedRoute = await readDatabaseRuntimeServiceRoute(
+      runtime.client,
+      service.serviceId,
+      composition,
+      signal,
+    );
+    await assertHeld();
     const ingress = ProductionRuntimeApplicationReply.parse(
       await send({
         ...base,
         action: "find-runtime-ingress",
         imageId: runtime.ingressImageId,
+        ...(expectedRoute ? { expectedRoute } : {}),
       }),
     );
     for (const [reply, image] of [
