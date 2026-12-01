@@ -46,7 +46,8 @@ suite("persistent project drafts", () => {
     value as { draft: DraftFixture; savedRevision: string; replayed: boolean };
   beforeAll(async () => {
     await migrate(database, {
-      migrationsFolder: new URL("../../../migrations", import.meta.url).pathname,
+      migrationsFolder: new URL("../../../migrations", import.meta.url)
+        .pathname,
     });
     await verifyDraftSchema(database);
     await database.insert(schema.user).values(
@@ -89,6 +90,42 @@ suite("persistent project drafts", () => {
   });
   afterAll(async () => {
     await client.end();
+  });
+  test("initialized owner can create before team setup; outsiders still cannot", async () => {
+    await database
+      .update(schema.instanceSetup)
+      .set({ organizationId: null })
+      .where(eq(schema.instanceSetup.id, 1));
+    const ownerDraftId = crypto.randomUUID();
+    try {
+      const input = {
+        draftId: ownerDraftId,
+        requestId: crypto.randomUUID(),
+        title: "First owner idea",
+        body: "",
+      };
+      const saved = decoded(await mutateDraft(database, "admin", input));
+      expect(saved.draft.ownerId).toBe("admin");
+      expect(saved.draft.accessMode).toBe("private");
+      await expect(
+        mutateDraft(database, "stranger", {
+          ...input,
+          draftId: crypto.randomUUID(),
+          requestId: crypto.randomUUID(),
+        }),
+      ).rejects.toThrow("Join this instance");
+    } finally {
+      await database
+        .delete(schema.projectDraftActions)
+        .where(eq(schema.projectDraftActions.draftId, ownerDraftId));
+      await database
+        .delete(schema.projectDrafts)
+        .where(eq(schema.projectDrafts.id, ownerDraftId));
+      await database
+        .update(schema.instanceSetup)
+        .set({ organizationId: "instance" })
+        .where(eq(schema.instanceSetup.id, 1));
+    }
   });
   test("create is private, bounded and replayable without creating another draft", async () => {
     const saved = decoded(await mutateDraft(database, "owner", create));
