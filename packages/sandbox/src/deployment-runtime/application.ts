@@ -3,7 +3,7 @@ import { lstat, writeFile } from "node:fs/promises";
 import { applicationDatabaseEnvironment } from "../databases/application-runtime/environment";
 import { LARAVEL_START_COMMAND } from "../source-policy/laravel-runtime";
 import { startApplicationHttpBridge } from "./application-http";
-const INPUT_BYTES = 8192;
+import { readProductionSettings } from "./settings-frame";
 const INPUT_TIMEOUT_MS = 120_000;
 const BOOTSTRAP_DIRECTORY = "/run/wrenly-bootstrap";
 const BOOTSTRAP_STATE = `${BOOTSTRAP_DIRECTORY}/state`;
@@ -44,24 +44,9 @@ export async function runProductionApplication(): Promise<never> {
       throw new Error("Unsafe guardian state storage.");
     await writeFile(BOOTSTRAP_STATE, "waiting", { flag: "wx", mode: 0o600 });
     inputTimer = setTimeout(() => process.exit(125), INPUT_TIMEOUT_MS);
-    const reader = Bun.stdin.stream().getReader();
-    const chunks: Uint8Array[] = [];
-    let bytes = 0;
-    try {
-      while (true) {
-        const part = await reader.read();
-        if (part.done) break;
-        bytes += part.value.byteLength;
-        if (bytes > INPUT_BYTES)
-          throw new Error("Runtime input exceeds its limit.");
-        chunks.push(part.value);
-      }
-    } finally {
-      reader.releaseLock();
-    }
+    const input = await readProductionSettings(Bun.stdin.stream());
     clearTimeout(inputTimer);
     await writeFile(BOOTSTRAP_STATE, "consumed", { flag: "w", mode: 0o600 });
-    const input: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
     if (
       !object(input) ||
       Object.keys(input).sort().join(",") !==

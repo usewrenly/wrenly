@@ -108,7 +108,7 @@ native(
       ]);
       expect(image.Config.Cmd ?? []).toEqual([]);
       expect(image.Config.Labels?.["io.wrenly.database-runtime-version"]).toBe(
-        "1",
+        "2",
       );
       expect(
         image.Config.Env?.some((value) => /PGPASSWORD|DB_PASSWORD/.test(value)),

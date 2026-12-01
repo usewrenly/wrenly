@@ -1,6 +1,10 @@
 /** Deliver a runtime role once to an exact stopped guardian; unknown results never trigger another start. */
 import { z } from "zod";
 import {
+  encodeProductionSettings,
+  PRODUCTION_SETTINGS_PROTOCOL,
+} from "@wrenly/sandbox/production-settings-frame";
+import {
   ProductionRuntimeApplicationStart,
   ProductionRuntimeApplicationReply,
 } from "@wrenly/db/production-host-contract";
@@ -115,6 +119,18 @@ export async function startRuntimeApplication(
       containerId: input.containerId,
       imageId: input.imageId,
     };
+    const labels = z
+      .object({
+        Config: z.object({ Labels: z.record(z.string(), z.string()) }),
+      })
+      .parse(image).Config.Labels;
+    if (
+      labels["io.wrenly.database-runtime-version"] !==
+      PRODUCTION_SETTINGS_PROTOCOL
+    )
+      throw new Error(
+        "This artifact requires a fresh trusted build before Production startup.",
+      );
     const wasRunning = inspectProductionApplicationContainer(
       container,
       image,
@@ -180,7 +196,7 @@ export async function startRuntimeApplication(
     )
       throw new Error("Guardian channels unavailable.");
     child.stdin.write(
-      JSON.stringify({
+      encodeProductionSettings({
         version: 1,
         framework: input.framework,
         resourceId: input.resourceId,
@@ -188,7 +204,7 @@ export async function startRuntimeApplication(
         appKey: input.appKey,
       }),
     );
-    child.stdin.end();
+    // Closing stdin disconnects Docker attach before Compose guardians can acknowledge readiness.
     const reader = child.stdout.getReader();
     let output = "";
     try {
