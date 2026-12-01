@@ -5,6 +5,7 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import { sql } from "drizzle-orm";
 import { createProductionProjectCredentials } from "../../../src/application-databases/production-cluster/contract";
 import {
+  assertProductionRuntimeIdle,
   createProductionProjectRoles,
   createProductionProjectDatabase,
   enableProductionProjectConnections,
@@ -364,5 +365,41 @@ check(
         ).execute(sql`select body from public.notes`)
       )[0]?.body,
     ).toBe("preserved after policy");
+  },
+);
+
+check(
+  "retirement refuses an active runtime session without terminating it",
+  async () => {
+    const project = projects[0]!;
+    const selected = new URL(url!);
+    selected.pathname = `/${project.credentials.database}`;
+    selected.username = project.credentials.runtime.user;
+    selected.password = project.credentials.runtime.password;
+    const runtime = postgres(selected.toString(), { max: 1 });
+    try {
+      await runtime`select 1`;
+      await expect(
+        assertProductionRuntimeIdle(
+          database,
+          identity(),
+          project.id,
+          project.credentials,
+        ),
+      ).rejects.toThrow("session absence");
+      expect(
+        (await runtime`select 1 as still_connected`)[0]?.still_connected,
+      ).toBe(1);
+    } finally {
+      await runtime.end();
+    }
+    // Other integration cases intentionally retain pooled runtime connections.
+    await Promise.all(clients.map((client) => client.end()));
+    await assertProductionRuntimeIdle(
+      database,
+      identity(),
+      project.id,
+      project.credentials,
+    );
   },
 );

@@ -121,3 +121,21 @@ rejects pending effects, rechecks completed resources through `inspect-completed
 and runs the existing coordinator only for never-started steps. Prior publishing
 receipts remain unchanged. Final success still requires independent public-route proof.
 The public publishing-operations guide gives the commands and prerequisites.
+
+
+## Retiring a publication that never became ready
+
+A failed trusted launcher may require a corrected immutable image. Editing the old
+publication's image would invalidate its evidence. Retirement instead stops the old
+runtimes and leaves its source, storage, database and startup journal intact.
+
+`retirement-store.ts` records separate ordered Stop and verification intents.
+`retirement-services.ts` identifies the original Coolify service and exact Docker
+containers, stops the service and broker, then independently checks their stopped
+state and absence of runtime-role PostgreSQL sessions. The recovery command requires
+explicit confirmation and a stable request UUID. An uncertain Stop is inspected,
+never automatically sent again. Only all four proofs release the reservation.
+
+A new Publish is a separate owner action. Retirement cannot upgrade an artifact,
+replay migrations, delete storage or declare the original publication successful.
+Running applications and publications with a ready acknowledgement are ineligible.

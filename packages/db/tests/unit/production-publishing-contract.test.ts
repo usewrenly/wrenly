@@ -213,3 +213,134 @@ test("absent-service history is preserved and cannot be reused as a new receipt"
     }),
   ).toThrow();
 });
+
+test("retirement requires every independent proof and preserves the failed startup", () => {
+  const saved = binding();
+  const token = crypto.randomUUID();
+  const now = new Date();
+  let journal: ProductionPublishingJournal = {
+    version: 1,
+    pending: null,
+    completed: [],
+  };
+  const facts = [
+    {
+      step: "http-volume",
+      name: `wrenly-deployment-http-${saved.deploymentId}`,
+      createdAt: now.toISOString(),
+    },
+    {
+      step: "database-volume",
+      name: `wrenly-deployment-db-${saved.deploymentId}`,
+      createdAt: now.toISOString(),
+    },
+    { step: "broker-network", networkId: "e".repeat(64) },
+    {
+      step: "broker-start",
+      containerId: "f".repeat(64),
+      imageId: image,
+      networkId: "e".repeat(64),
+      volumeName: `wrenly-deployment-db-${saved.deploymentId}`,
+    },
+    {
+      step: "service-create",
+      serviceId: "service",
+      compositionSha256: "1".repeat(64),
+      appImageId: image,
+      appRegistryDigest: image,
+      ingressRegistryDigest: `sha256:${"2".repeat(64)}`,
+    },
+    { step: "service-start", serviceId: "service" },
+  ];
+  for (const fact of facts) {
+    journal = beginProductionPublishingEffect(saved, journal, token, now);
+    journal = acknowledgeProductionPublishingEffect(
+      saved,
+      journal,
+      { effect: journal.pending, fact, completedAt: now.toISOString() },
+      token,
+    );
+  }
+  journal = beginProductionPublishingEffect(saved, journal, token, now);
+  const original = structuredClone(journal);
+  const retirement = {
+    requestId: crypto.randomUUID(),
+    startedAt: now.toISOString(),
+    applicationId: "3".repeat(64),
+    ingressId: "4".repeat(64),
+    serviceId: "service",
+    pending: null,
+    completed: [
+      "service-stop",
+      "broker-stop",
+      "verify-stopped",
+      "sessions-idle",
+    ].map((step) => ({
+      id: crypto.randomUUID(),
+      step,
+      verifiedAt: now.toISOString(),
+    })),
+    completedAt: now.toISOString(),
+  };
+  const result = validateProductionPublishingJournal(saved, {
+    ...journal,
+    retirement,
+  });
+  expect(result.pending).toEqual(original.pending);
+  expect(result.completed).toEqual(original.completed);
+  expect(() =>
+    beginProductionPublishingEffect(saved, result, token, now),
+  ).toThrow();
+  expect(() =>
+    validateProductionPublishingJournal(saved, {
+      ...journal,
+      retirement: {
+        ...retirement,
+        completed: retirement.completed.slice(0, 3),
+      },
+    }),
+  ).toThrow();
+  expect(() =>
+    validateProductionPublishingJournal(saved, {
+      ...journal,
+      retirement: { ...retirement, serviceId: "foreign" },
+    }),
+  ).toThrow();
+  expect(() =>
+    validateProductionPublishingJournal(saved, {
+      ...journal,
+      retirement: {
+        ...retirement,
+        completed: [...retirement.completed].reverse(),
+      },
+    }),
+  ).toThrow();
+  expect(() =>
+    validateProductionPublishingJournal(saved, {
+      ...journal,
+      retirement: {
+        ...retirement,
+        completed: retirement.completed.map((proof) => ({
+          ...proof,
+          id: journal.pending!.id,
+        })),
+      },
+    }),
+  ).toThrow();
+  expect(() =>
+    validateProductionPublishingJournal(saved, {
+      ...journal,
+      pending: null,
+      retirement,
+    }),
+  ).toThrow();
+  expect(() =>
+    validateProductionPublishingJournal(saved, {
+      ...journal,
+      retirement: {
+        ...retirement,
+        pending: { id: crypto.randomUUID(), step: "service-stop" },
+      },
+    }),
+  ).toThrow();
+});

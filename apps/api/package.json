@@ -18,7 +18,8 @@
     "reconcile-production-setup": "bun --no-env-file --env-file=../../.env src/modules/deployments/recovery/reconcile-production-setup.ts",
     "reconcile-absent-production-service": "bun --no-env-file --env-file=../../.env src/modules/deployments/recovery/reconcile-absent-production-service.ts",
     "continue-production-publication": "bun --no-env-file --env-file=../../.env src/modules/deployments/recovery/continue-production-publication.ts",
-    "reconcile-stopped-production-startup": "bun --no-env-file --env-file=../../.env src/modules/deployments/recovery/reconcile-stopped-production-startup.ts"
+    "reconcile-stopped-production-startup": "bun --no-env-file --env-file=../../.env src/modules/deployments/recovery/reconcile-stopped-production-startup.ts",
+    "retire-failed-production-publication": "bun --no-env-file --env-file=../../.env src/modules/deployments/recovery/retire-failed-production-publication.ts"
   },
   "dependencies": {
     "@better-auth/drizzle-adapter": "^1.7.7",
