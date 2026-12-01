@@ -94,11 +94,23 @@ export async function discoverDatabaseRuntimeService(
       undefined,
       signal,
     );
+    // Recent Coolify omits the ID from /servers but includes an exact UUID/ID
+    // pair on the service. The local server legitimately uses numeric ID zero.
+    const embedded =
+      record(service) && record(service.server) ? service.server : null;
+    const serverId =
+      typeof server.id === "number"
+        ? server.id
+        : embedded?.uuid === placement.serverUuid
+          ? embedded.id
+          : undefined;
     if (
-      !databaseId(server.id) ||
+      typeof serverId !== "number" ||
+      !Number.isSafeInteger(serverId) ||
+      serverId < 0 ||
       !record(service) ||
       service.uuid !== id ||
-      service.server_id !== server.id ||
+      service.server_id !== serverId ||
       service.environment_id !== environment.id ||
       service.deleted_at != null
     )

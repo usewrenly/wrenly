@@ -123,7 +123,41 @@ test("absence is separate from refusal; wrappers, ambiguity, foreign placement a
 test("server UUID can prove absence when Coolify hides its internal ID, but cannot acknowledge an existing service", async () => {
   const input = fixture();
   input.responses["/api/v1/servers/server"] = { uuid: "server" };
-  await expect(discoverDatabaseRuntimeService(input.client, input.expected, input.placement, input.signal)).rejects.toThrow("No service was created or started");
+  await expect(
+    discoverDatabaseRuntimeService(
+      input.client,
+      input.expected,
+      input.placement,
+      input.signal,
+    ),
+  ).rejects.toThrow("No service was created or started");
   input.responses["/api/v1/services"] = [];
-  expect(await discoverDatabaseRuntimeService(input.client, input.expected, input.placement, input.signal)).toBeNull();
+  expect(
+    await discoverDatabaseRuntimeService(
+      input.client,
+      input.expected,
+      input.placement,
+      input.signal,
+    ),
+  ).toBeNull();
+});
+
+test("Coolify local server zero requires the exact embedded UUID and matching numeric placement", async () => {
+  for (const uuid of ["server", "foreign"]) {
+    const input = fixture();
+    input.responses["/api/v1/servers/server"] = { uuid: "server" };
+    input.responses["/api/v1/services/service"] = {
+      ...input.service,
+      server_id: 0,
+      server: { id: 0, uuid },
+    };
+    const result = discoverDatabaseRuntimeService(
+      input.client,
+      input.expected,
+      input.placement,
+      input.signal,
+    );
+    if (uuid === "server") expect(await result).toBe("service");
+    else await expect(result).rejects.toThrow();
+  }
 });
