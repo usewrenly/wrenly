@@ -1,6 +1,14 @@
 /** Verify provider metadata separately from the immutable image environment. */
 import { isIP } from "node:net";
 const MAX_METADATA_LENGTH = 100;
+const MAX_DNS_NAME_LENGTH = 253;
+const DNS_LABEL = /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/;
+function isServerAddress(value: string): boolean {
+  // Coolify retains the IP field name when its server is configured with DNS.
+  // This metadata never selects a connection destination.
+  return Boolean(isIP(value)) || (value.length <= MAX_DNS_NAME_LENGTH &&
+    value.split(".").every(label => DNS_LABEL.test(label)));
+}
 const SERVICE_ID = /^[a-zA-Z0-9_-]{1,100}$/;
 function entries(values: string[] | null): Map<string, string> | null {
   const result = new Map<string, string>();
@@ -54,7 +62,7 @@ export function matchesRuntimeEnvironment(
     received.delete(name);
   }
   const address = received.get("COOLIFY_SERVER_IP");
-  if (!address || !isIP(address)) return false;
+  if (!address || !isServerAddress(address)) return false;
   received.delete("COOLIFY_SERVER_IP");
   // No prefix wildcard: NODE_OPTIONS, database URLs and all unknown additions fail.
   return received.size === 0;

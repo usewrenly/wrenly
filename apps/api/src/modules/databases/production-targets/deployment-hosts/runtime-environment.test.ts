@@ -28,13 +28,21 @@ test("rejects every partial metadata set and changed fixed identity", () => {
     expect(matchesRuntimeEnvironment([...image, ...fields.map(value => value === field ? `${value}-changed` : value)], image, labels, deploymentId, "application")).toBe(false);
   }
 });
-test("rejects credentials, executable overrides, duplicates, malformed keys and arbitrary hosts", () => {
+test("rejects credentials, executable overrides, duplicates, malformed keys and malformed server addresses", () => {
   const valid = [...image, ...metadata("application")];
   for (const addition of ["DATABASE_URL=secret", "NODE_OPTIONS=--require=/tmp/code", "COOLIFY_UNKNOWN=value", "PATH=/other", "=bad", "BAD-KEY=value"]) {
     expect(matchesRuntimeEnvironment([...valid, addition], image, labels, deploymentId, "application")).toBe(false);
   }
   expect(matchesRuntimeEnvironment(valid, image, {}, deploymentId, "application")).toBe(false);
-  expect(matchesRuntimeEnvironment(valid.map(value => value.startsWith("COOLIFY_SERVER_IP=") ? "COOLIFY_SERVER_IP=example.com" : value), image, labels, deploymentId, "application")).toBe(false);
+  expect(matchesRuntimeEnvironment(valid.map(value => value.startsWith("COOLIFY_SERVER_IP=") ? "COOLIFY_SERVER_IP=https://example.com" : value), image, labels, deploymentId, "application")).toBe(false);
   expect(matchesRuntimeEnvironment(valid.map(value => value.startsWith("COOLIFY_PROJECT_NAME=") ? "COOLIFY_PROJECT_NAME=bad\nname" : value), image, labels, deploymentId, "application")).toBe(false);
   expect(matchesRuntimeEnvironment(valid.filter(value => value !== image[0]), image, labels, deploymentId, "application")).toBe(false);
+});
+
+test("accepts DNS server metadata without allowing URLs or connection syntax", () => {
+  const check = (address: string): boolean => matchesRuntimeEnvironment(
+    [...image, ...metadata("application").map(value => value.startsWith("COOLIFY_SERVER_IP=") ? `COOLIFY_SERVER_IP=${address}` : value)],
+    image, labels, deploymentId, "application");
+  for (const address of ["host.docker.internal", "server.example.com", "localhost", "10.0.2.15", "::1"]) expect(check(address)).toBe(true);
+  for (const address of ["", "https://host", "host:22", "user@host", "host..internal", "-host", "host-", "host/path", "host name", "host\nname", "a".repeat(64), Array(5).fill("a".repeat(63)).join(".")]) expect(check(address)).toBe(false);
 });
