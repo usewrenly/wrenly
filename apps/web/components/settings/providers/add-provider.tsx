@@ -11,11 +11,12 @@ import {
   type CatalogResult,
 } from "@/lib/models/provider-settings";
 type Source = "ollama" | "local-cli" | "catalog" | "custom";
-type LocalCliChoice = "codex" | "claude" | "gemini";
+type LocalCliChoice = "codex" | "claude" | "gemini" | "agy";
 const LOCAL_CLI_OPTIONS: ReadonlyArray<{ id: LocalCliChoice; title: string; subtitle: string }> = [
   { id: "codex", title: "Codex CLI (ChatGPT)", subtitle: "Uses your host `codex login` ChatGPT session" },
   { id: "claude", title: "Claude Code CLI", subtitle: "Uses your host `claude` CLI login session" },
-  { id: "gemini", title: "Gemini CLI", subtitle: "Uses your host `gemini` CLI login session" },
+  { id: "gemini", title: "Gemini CLI", subtitle: "Uses your host `gemini` (or `agy`) CLI login session" },
+  { id: "agy", title: "Antigravity CLI", subtitle: "Uses your host `agy` CLI login session" },
 ];
 const SEARCH_DELAY_MS = 300;
 const PAGE_SIZE = 20;
@@ -480,7 +481,8 @@ export function AddProvider({
                     <code>WRENLY_LOCAL_CLI_PROVIDERS_ENABLED=true</code> to
                     your root <code>.env</code> and restart Wrenly to enable
                     personal host CLI logins (<code>codex</code>,{" "}
-                    <code>claude</code>, or <code>gemini</code>).
+                    <code>claude</code>, <code>gemini</code>, or{" "}
+                    <code>agy</code>).
                   </p>
                 </div>
               ) : (
