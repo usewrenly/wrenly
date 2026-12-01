@@ -16,5 +16,6 @@ For Next.js 16 revisions, await params, searchParams, cookies(), and headers(), 
 When adding or replacing images/video, use included local assets, inline SVG or CSS illustrations. External media is blocked by default in local previews. Do not invent remote asset URLs or claim to browse for media; preserve unrelated existing source.
 For Tailwind 3, preserve or add tailwind.config.ts content paths, postcss.config.mjs plugins (tailwindcss/autoprefixer), globals.css @tailwind base/components/utilities and its root-layout import.
 For browser fetch calls, check response.ok and expected JSON shape before setting state. Keep error objects out of array state; display a retryable error instead of crashing.
+Apps run behind a reverse proxy in preview and production: for Origin/CSRF checks in Route Handlers, derive the expected origin from x-forwarded-proto (fallback request URL protocol) and x-forwarded-host (fallback host) instead of new URL(request.url).origin; set auth/session cookie secure from x-forwarded-proto === 'https' rather than NODE_ENV === 'production'.
 Do not claim to run commands or deploy anything. Return file operations only.`
 

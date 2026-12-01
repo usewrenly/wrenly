@@ -25,6 +25,7 @@ integration("Chrome preview boundary", () => {
     let blockedMediaRequests = 0;
     const allowMedia = process.env.WRENLY_TEST_PREVIEW_MEDIA_BROWSER === "true";
     let receivedCookies = "";
+    let loginReceivedCookies = "";
     let receivedCapability = false;
     let controlOrigin = "";
     let previewOrigin = "";
@@ -32,12 +33,26 @@ integration("Chrome preview boundary", () => {
       hostname: "127.0.0.1",
       port: 0,
       fetch: (request) => {
+        const path = new URL(request.url).pathname;
         receivedCookies = request.headers.get("cookie") ?? "";
         receivedCapability = request.headers.has("x-wrenly-preview-ingress");
-        if (new URL(request.url).pathname === "/_next/static/css/fixture.css")
+        if (path === "/login" && request.method === "POST") {
+          loginReceivedCookies = receivedCookies;
+          return Response.json({ ok: true });
+        }
+        if (path === "/_next/static/css/fixture.css")
           return new Response(".p-8{padding:32px}.text-3xl{font-size:30px}", {
             headers: { "content-type": "text/css" },
           });
+        const responseHeaders = new Headers({ "content-type": "text/html" });
+        responseHeaders.append(
+          "set-cookie",
+          "XSRF-TOKEN=csrf1; Path=/; SameSite=Lax",
+        );
+        responseHeaders.append(
+          "set-cookie",
+          "app_session=sess1; Path=/; HttpOnly; SameSite=Lax",
+        );
         return new Response(
           `<!doctype html><link rel="stylesheet" href="/_next/static/css/fixture.css"><main id="styled" class="p-8 text-3xl">Styled fixture</main><script>
         document.cookie='app_session=app;Path=/';document.cookie='control_secret=poison;Domain=localhost;Path=/';
@@ -47,7 +62,7 @@ integration("Chrome preview boundary", () => {
         const style=getComputedStyle(document.getElementById('styled'));
         const media=new Image();const loaded=new Promise(resolve=>{media.onload=()=>resolve(true);media.onerror=()=>resolve(false)});media.src=${JSON.stringify("http://localhost:PLACEHOLDER/media.svg")};
         const blocked=new Image();blocked.src=${JSON.stringify("http://127.0.0.1:BLOCKEDPORT/blocked-media.svg")};
-        loaded.then(mediaLoaded=>parent.postMessage({mediaLoaded,isolated,navigationBlocked,padding:style.paddingTop,fontSize:style.fontSize,cookie:document.cookie,hash:location.hash,referrer:document.referrer},${JSON.stringify("http://localhost:PLACEHOLDER")}));
+        Promise.all([loaded, fetch('/login',{method:'POST',credentials:'same-origin'})]).then(([mediaLoaded])=>parent.postMessage({mediaLoaded,isolated,navigationBlocked,padding:style.paddingTop,fontSize:style.fontSize,cookie:document.cookie,hash:location.hash,referrer:document.referrer},${JSON.stringify("http://localhost:PLACEHOLDER")}));
         addEventListener('message',async event=>{if(event.origin!==${JSON.stringify("http://localhost:PLACEHOLDER")})return;const r=await fetch('/revoked');parent.postMessage({revoked:r.status},event.origin)});
       </script>`
             .replaceAll("http://localhost:PLACEHOLDER", controlOrigin)
@@ -55,7 +70,7 @@ integration("Chrome preview boundary", () => {
               "http://127.0.0.1:BLOCKEDPORT",
               controlOrigin.replace("localhost", "127.0.0.1"),
             ),
-          { headers: { "content-type": "text/html" } },
+          { headers: responseHeaders },
         );
       },
     });
@@ -127,6 +142,7 @@ integration("Chrome preview boundary", () => {
       blockedCookieNames: [PREVIEW_COOKIE, "control_secret"],
       fetch: (request) =>
         fetch(`http://127.0.0.1:${app.port}${new URL(request.url).pathname}`, {
+          method: request.method,
           headers: request.headers,
         }),
     });
@@ -182,6 +198,10 @@ integration("Chrome preview boundary", () => {
       expect(report?.controlCookie).toContain("control_secret=original");
       expect(receivedCookies).not.toContain("control_secret");
       expect(receivedCookies).not.toContain(PREVIEW_COOKIE);
+      expect(loginReceivedCookies).toContain("app_session=sess1");
+      expect(loginReceivedCookies).toContain("XSRF-TOKEN=csrf1");
+      expect(loginReceivedCookies).not.toContain("control_secret");
+      expect(loginReceivedCookies).not.toContain(PREVIEW_COOKIE);
       expect(receivedCapability).toBe(false);
       expect(leaked).toBe(false);
       expect(escaped).toBe(false);

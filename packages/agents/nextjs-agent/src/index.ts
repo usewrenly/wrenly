@@ -107,7 +107,7 @@ function buildCompletionParams(
 // The explicit JSON-only instruction is critical — local models tend to
 // wrap output in markdown fences or add explanation text without it.
 
-const SYSTEM_PROMPT = `You are a Next.js code generator. Your only job is to generate complete, working Next.js 16 applications.
+export const SYSTEM_PROMPT = `You are a Next.js code generator. Your only job is to generate complete, working Next.js 16 applications.
 
 OUTPUT FORMAT — NON-NEGOTIABLE:
 Return ONLY a JSON array. No markdown. No explanation. No code fences. Nothing before or after the array.
@@ -142,6 +142,8 @@ TECHNICAL REQUIREMENTS:
 - Every import must resolve from a package listed in package.json dependencies
 - Do not reference files not included in your response
 - Do not use external APIs that require secret keys
+- Apps run behind a reverse proxy in both local preview and production (next start binds to a local address), so new URL(request.url).origin is the internal server address rather than the browser origin. For same-origin/CSRF checks in Route Handlers, derive the expected origin from x-forwarded-proto (fallback to new URL(request.url).protocol) and x-forwarded-host (fallback to host) instead of comparing origin to new URL(request.url).origin.
+- For auth/session cookies (cookies().set(...)), set secure from the request protocol (x-forwarded-proto === 'https'), not process.env.NODE_ENV === 'production', because local previews and HTTP production routes run with NODE_ENV=production over HTTP.
 - Local previews block external images/video/fonts/scripts and external API requests. Use bundled assets under public/, inline SVG or CSS illustrations; include every referenced local asset. Do not invent stock-photo URLs or claim to have browsed for media.`
 
 // ─── User message builder ─────────────────────────────────────────────────────
