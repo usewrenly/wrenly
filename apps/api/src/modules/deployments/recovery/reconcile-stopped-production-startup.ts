@@ -16,6 +16,7 @@ import {
 } from "../database-runtime/store";
 import { loadProductionInspectionHostCredentials } from "../database-runtime/secrets";
 import { productionStartInspectionConfiguration } from "../database-runtime/inspection-configuration";
+import { inspectProductionSetupEffect } from "../database-runtime/setup-inspection";
 import { inspectCompletedProductionEffects } from "../database-runtime/inspect-completed";
 import { executeRuntimeHostRequest } from "../../databases/production-targets/deployment-hosts/transport";
 const DEADLINE_MS = 25000;
@@ -32,6 +33,7 @@ export async function reconcileStoppedProductionStartup(
   });
   const signal = AbortSignal.timeout(DEADLINE_MS);
   let claim: DeploymentClaim | undefined;
+  let stage = "claim";
   try {
     claim = await claimInterruptedProductionSetup(database, deploymentId);
     const owned = claim;
@@ -50,6 +52,7 @@ export async function reconcileStoppedProductionStartup(
       saved.journal.completed.length !== 6
     )
       throw new Error("Only the original interrupted handoff can be reviewed.");
+    stage = "load configuration";
     const runtime = await productionStartInspectionConfiguration(
       database,
       environment,
@@ -61,6 +64,7 @@ export async function reconcileStoppedProductionStartup(
       directory: environment.WRENLY_DATA_DIR,
     });
     await assertHeld();
+    stage = "inspect stopped application";
     const app = ProductionRuntimeApplicationReply.parse(
       await executeRuntimeHostRequest({
         ...host,
@@ -94,22 +98,30 @@ export async function reconcileStoppedProductionStartup(
       containerId: app.containerId,
       imageId: app.imageId,
     };
-    await inspectCompletedProductionEffects({
-      ...saved,
-      journal: {
-        ...saved.journal,
-        pending: null,
-        startupRecoveries: [
-          ...(saved.journal.startupRecoveries ?? []),
-          recovery,
-        ],
+    stage = "inspect completed resources";
+    await inspectCompletedProductionEffects(
+      {
+        ...saved,
+        journal: {
+          ...saved.journal,
+          pending: null,
+          startupRecoveries: [
+            ...(saved.journal.startupRecoveries ?? []),
+            recovery,
+          ],
+        },
+        runtime,
+        credentials: { host },
+        signal,
+        assertHeld,
       },
-      runtime,
-      credentials: { host },
-      signal,
-      assertHeld,
-    });
+      async (input) => {
+        stage = `inspect completed ${input.effect.step}`;
+        return inspectProductionSetupEffect(input);
+      },
+    );
     await assertHeld();
+    stage = "save recovery";
     await releaseStoppedProductionStartup(
       database,
       owned,
@@ -128,7 +140,7 @@ export async function reconcileStoppedProductionStartup(
         code: "READINESS_UNCONFIRMED",
       }).catch(() => {});
     throw new Error(
-      "Stopped startup recovery could not be verified. Original evidence is preserved; no credentials were delivered.",
+      `Stopped startup recovery could not be verified at ${stage} (${cause instanceof Error ? cause.name : "unknown error"}). Original evidence is preserved; no credentials were delivered.`,
       { cause },
     );
   } finally {
