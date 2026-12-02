@@ -33,5 +33,8 @@
     "apps/*",
     "packages/*",
     "packages/agents/*"
-  ]
+  ],
+  "overrides": {
+    "cross-spawn": "^7.1.0"
+  }
 }
