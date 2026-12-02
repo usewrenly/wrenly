@@ -39,7 +39,9 @@ export async function lockProductionPublishingRuntime(
 }> {
   z.uuid().parse(claim.deploymentId);
   z.uuid().parse(claim.token);
-  await lockDatabaseQueues(tx);
+  // Background execution must survive scheduler polls; lease and authority are
+  // checked again after acquiring the ordered queue locks.
+  await lockDatabaseQueues(tx, { wait: true });
   const [saved] = await tx
     .select()
     .from(deployments)
@@ -165,10 +167,12 @@ export async function loadProductionPublishingRuntime(
     );
   } catch (error) {
     if (error instanceof DeploymentStoreError) throw error;
-    throw new DeploymentStoreError(
+    const failure = new DeploymentStoreError(
       409,
       "Production publishing runtime could not be verified.",
     );
+    failure.cause = error;
+    throw failure;
   }
 }
 /** Saves exactly one pending effect. An unresolved remote result can never be overwritten by an ordinary retry. */
@@ -269,7 +273,9 @@ async function claimInterruptedProductionInspection(
 ): Promise<DeploymentClaim> {
   z.uuid().parse(deploymentId);
   return database.transaction(async (tx) => {
-    await lockDatabaseQueues(tx);
+    // Background execution must survive scheduler polls; lease and authority are
+    // checked again after acquiring the ordered queue locks.
+    await lockDatabaseQueues(tx, { wait: true });
     const [candidate] = await tx
       .select()
       .from(deployments)

@@ -238,6 +238,35 @@ afterAll(async () => {
   await client.end({ timeout: 1 });
   if (directory) await rm(directory, { recursive: true, force: true });
 });
+check("publishing waits for a scheduler queue lock without losing its claim", async () => {
+  const schedulerClient = postgres(url!, { max: 1 });
+  const scheduler = drizzle(schedulerClient, { schema });
+  await database.insert(schema.conversationQueue).values({ id: 1 }).onConflictDoNothing();
+  const locked = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  let settled = false;
+  const holding = scheduler.transaction(async (tx) => {
+    await tx.select().from(schema.conversationQueue)
+      .where(eq(schema.conversationQueue.id, 1)).for("update");
+    locked.resolve();
+    await release.promise;
+  });
+  try {
+    await locked.promise;
+    const loading = loadProductionPublishingRuntime(database, claim)
+      .finally(() => { settled = true; });
+    // Give PostgreSQL time to reject NOWAIT; a waiting worker must remain pending.
+    await Bun.sleep(50);
+    expect(settled).toBe(false);
+    release.resolve();
+    await holding;
+    expect((await loading).binding.deploymentId).toBe(deploymentId);
+  } finally {
+    release.resolve();
+    await holding;
+    await schedulerClient.end({ timeout: 1 });
+  }
+});
 check(
   "persisted intent survives failed acknowledgements and prevents remote replay",
   async () => {
