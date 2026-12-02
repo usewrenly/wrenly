@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync } from "node:fs";
+import { chmodSync, existsSync, statSync } from "node:fs";
 import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -482,5 +482,239 @@ printf '%s\\n' '{"event":"result","result":{"status":"SUCCESS","response":"\`\`\
         '{"event":"step_update","step_update":{"step_type":"agent_response","text_delta":"hello"}}\n{"event":"result","result":{"status":"SUCCESS","response":""}}',
       ).response,
     ).toBe("hello");
+
+    expect(
+      parseAgyStreamJsonOutput(
+        [
+          '{"event":"step_update","step_update":{"step_index":1,"step_type":"agent_response","text_delta":"Let me check the image..."}}',
+          '{"event":"step_update","step_update":{"step_index":3,"step_type":"agent_response","text_delta":"Final "}}',
+          '{"event":"step_update","step_update":{"step_index":3,"step_type":"agent_response","text_delta":"answer"}}',
+          '{"event":"result","result":{"status":"SUCCESS","response":""}}',
+        ].join("\n"),
+      ).response,
+    ).toBe("Final answer");
+  });
+
+  test("delivers validated data-URL image attachments cleanly for agy, gemini->agy, and codex", async () => {
+    const validWebpBytes = Buffer.from([
+      0x52, 0x49, 0x46, 0x46, 0x10, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50,
+      0x56, 0x50, 0x38, 0x20,
+    ]);
+    const validPngBytes = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+    ]);
+    const webpDataUrl = `data:image/webp;base64,${validWebpBytes.toString("base64")}`;
+    const pngDataUrl = `data:image/png;base64,${validPngBytes.toString("base64")}`;
+
+    const agyDir = await mkdtemp(join(tmpdir(), "wrenly-agy-img-cli-"));
+    tempDirs.push(agyDir);
+    const agyBin = join(agyDir, "agy");
+    const agyStdinLog = join(agyDir, "stdin.json");
+    const agyCopiedImage = join(agyDir, "copied.webp");
+    const agyModeLog = join(agyDir, "mode.txt");
+    await writeFile(
+      agyBin,
+      `#!/usr/bin/env node
+const fs = require("node:fs");
+const input = fs.readFileSync(0, "utf8");
+fs.writeFileSync(${JSON.stringify(agyStdinLog)}, input);
+const imgPath = "./attachment-1.webp";
+if (!fs.existsSync(imgPath)) {
+  process.stderr.write("missing attachment-1.webp");
+  process.exit(2);
+}
+const mode = (fs.statSync(imgPath).mode & 0o777).toString(8);
+fs.writeFileSync(${JSON.stringify(agyModeLog)}, mode);
+fs.copyFileSync(imgPath, ${JSON.stringify(agyCopiedImage)});
+console.log(JSON.stringify({ event: "result", result: { status: "SUCCESS", response: '{"ok":true}' } }));
+`,
+    );
+    chmodSync(agyBin, 0o755);
+
+    const beforeDirs = new Set(await readdir(tmpdir()));
+    const testPath = `${agyDir}:${process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin"}`;
+    const agyFetch = createCliInferenceFetch({
+      tool: "agy",
+      env: { PATH: testPath },
+    });
+    const agyRes = await agyFetch("http://cli.local/v1/chat/completions", {
+      method: "POST",
+      body: JSON.stringify({
+        model: "default",
+        response_format: { type: "json_object" },
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "text", text: "Use this layout" },
+              { type: "image_url", image_url: { url: webpDataUrl, detail: "auto" } },
+            ],
+          },
+        ],
+      }),
+    });
+    expect(agyRes.status).toBe(200);
+    expect(await Bun.file(agyCopiedImage).bytes()).toEqual(new Uint8Array(validWebpBytes));
+    expect((await Bun.file(agyModeLog).text()).trim()).toBe("600");
+    const agyStdin = JSON.parse(await Bun.file(agyStdinLog).text()) as {
+      event: string;
+      message: { content: string };
+    };
+    expect(agyStdin.message.content).toContain("[Attached image 1: ./attachment-1.webp]");
+    expect(agyStdin.message.content).toContain("First call view_file on each attached local image file in the current working directory (./attachment-1.webp)");
+
+    // Verify gemini fallback to agy also passes image attachment
+    const geminiFetch = createCliInferenceFetch({
+      tool: "gemini",
+      env: { PATH: testPath },
+    });
+    const geminiRes = await geminiFetch("http://cli.local/v1/chat/completions", {
+      method: "POST",
+      body: JSON.stringify({
+        model: "default",
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "text", text: "Inspect" },
+              { type: "image_url", image_url: { url: webpDataUrl } },
+            ],
+          },
+        ],
+      }),
+    });
+    expect(geminiRes.status).toBe(200);
+
+    // Verify codex receives -i <tmpDir>/attachment-1.png before "-"
+    const codexDir = await mkdtemp(join(tmpdir(), "wrenly-codex-img-cli-"));
+    tempDirs.push(codexDir);
+    const codexArgsLog = join(codexDir, "args.json");
+    const codexCopiedImage = join(codexDir, "copied.png");
+    const codexMock = await createMockCli(`
+      cat >/dev/null
+      node -e '
+        const fs = require("node:fs");
+        const args = process.argv.slice(1);
+        fs.writeFileSync(${JSON.stringify(codexArgsLog)}, JSON.stringify(args));
+        const idx = args.indexOf("-i");
+        if (idx === -1 || !args[idx + 1]) process.exit(2);
+        fs.copyFileSync(args[idx + 1], ${JSON.stringify(codexCopiedImage)});
+        const outIdx = args.indexOf("-o");
+        fs.writeFileSync(args[outIdx + 1], "codex saw image");
+      ' "$@"
+    `);
+    const codexFetch = createCliInferenceFetch({
+      tool: "codex",
+      binaryOverride: codexMock,
+      env: { PATH: process.env.PATH },
+    });
+    const codexRes = await codexFetch("http://cli.local/v1/chat/completions", {
+      method: "POST",
+      body: JSON.stringify({
+        model: "default",
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "text", text: "Check PNG" },
+              { type: "image_url", image_url: { url: pngDataUrl } },
+            ],
+          },
+        ],
+      }),
+    });
+    expect(codexRes.status).toBe(200);
+    expect(await Bun.file(codexCopiedImage).bytes()).toEqual(new Uint8Array(validPngBytes));
+    const codexArgs = JSON.parse(await Bun.file(codexArgsLog).text()) as string[];
+    const iFlagIndex = codexArgs.indexOf("-i");
+    const dashIndex = codexArgs.lastIndexOf("-");
+    expect(iFlagIndex).toBeGreaterThan(-1);
+    expect(codexArgs[iFlagIndex + 1]).toEndWith("/attachment-1.png");
+    expect(iFlagIndex).toBeLessThan(dashIndex);
+    expect(statSync(codexCopiedImage).isFile()).toBe(true);
+
+    // Ensure no wrenly-cli temp dirs leaked after requests
+    const afterDirs = await readdir(tmpdir());
+    const leftover = afterDirs.filter(
+      (name) => name.startsWith("wrenly-cli-") && !beforeDirs.has(name),
+    );
+    expect(leftover).toEqual([]);
+  });
+
+  test("rejects malformed, external, mismatched, or oversized image attachment batches", async () => {
+    const validPngBytes = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+    ]);
+    const validPngUrl = `data:image/png;base64,${validPngBytes.toString("base64")}`;
+    const mismatchedWebpUrl = `data:image/webp;base64,${validPngBytes.toString("base64")}`;
+
+    const agyMock = await createMockCli(`exit 0`);
+    const agyDir = await mkdtemp(join(tmpdir(), "wrenly-agy-invalid-"));
+    tempDirs.push(agyDir);
+    const agyBin = join(agyDir, "agy");
+    await writeFile(agyBin, `#!/usr/bin/env bash\nexit 0\n`);
+    chmodSync(agyBin, 0o755);
+
+    const agyFetch = createCliInferenceFetch({
+      tool: "agy",
+      env: { PATH: `${agyDir}:${process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin"}` },
+    });
+
+    // External URL rejected
+    await expect(
+      agyFetch("http://cli.local/v1/chat/completions", {
+        method: "POST",
+        body: JSON.stringify({
+          model: "default",
+          messages: [
+            {
+              role: "user",
+              content: [{ type: "image_url", image_url: { url: "https://example.com/a.png" } }],
+            },
+          ],
+        }),
+      }),
+    ).rejects.toBeInstanceOf(InferenceTransportError);
+
+    // Wrong magic bytes rejected
+    await expect(
+      agyFetch("http://cli.local/v1/chat/completions", {
+        method: "POST",
+        body: JSON.stringify({
+          model: "default",
+          messages: [
+            {
+              role: "user",
+              content: [{ type: "image_url", image_url: { url: mismatchedWebpUrl } }],
+            },
+          ],
+        }),
+      }),
+    ).rejects.toBeInstanceOf(InferenceTransportError);
+
+    // More than 4 images rejected
+    await expect(
+      agyFetch("http://cli.local/v1/chat/completions", {
+        method: "POST",
+        body: JSON.stringify({
+          model: "default",
+          messages: [
+            {
+              role: "user",
+              content: [
+                { type: "image_url", image_url: { url: validPngUrl } },
+                { type: "image_url", image_url: { url: validPngUrl } },
+                { type: "image_url", image_url: { url: validPngUrl } },
+                { type: "image_url", image_url: { url: validPngUrl } },
+                { type: "image_url", image_url: { url: validPngUrl } },
+              ],
+            },
+          ],
+        }),
+      }),
+    ).rejects.toBeInstanceOf(InferenceTransportError);
+
+    // Silence unused variable lint
+    expect(existsSync(agyMock)).toBe(true);
   });
 });
