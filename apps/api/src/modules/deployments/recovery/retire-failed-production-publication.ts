@@ -10,7 +10,7 @@ import {
   type DeploymentClaim,
 } from "../persistence/deployment-store";
 import {
-  claimInterruptedProductionSetup,
+  claimInterruptedProductionRetirement,
   loadProductionPublishingRuntime,
 } from "../database-runtime/store";
 import {
@@ -66,7 +66,7 @@ export async function retireFailedProductionPublication(
       )
     )
       return;
-    claim = await claimInterruptedProductionSetup(database, deploymentId);
+    claim = await claimInterruptedProductionRetirement(database, deploymentId);
     const owned = claim;
     const assertHeld = async (): Promise<void> => {
       signal.throwIfAborted();

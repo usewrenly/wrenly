@@ -273,7 +273,7 @@ export async function acknowledgeProductionRuntimeEffect(
 async function claimInterruptedProductionInspection(
   database: typeof db,
   deploymentId: string,
-  scope: "route" | "setup" | "continue",
+  scope: "route" | "setup" | "continue" | "retirement",
 ): Promise<DeploymentClaim> {
   z.uuid().parse(deploymentId);
   return database.transaction(async (tx) => {
@@ -325,10 +325,23 @@ async function claimInterruptedProductionInspection(
         !journal.pending);
     const setup =
       journal.pending && SETUP_RECOVERY_STEPS.includes(journal.pending.step);
+    const retirement =
+      (journal.completed.length === APPLICATION_START_INDEX &&
+        journal.pending?.step === "application-start") ||
+      (journal.completed.length === FINAL_ROUTE_INDEX &&
+        journal.pending?.step === "route-verify");
     const continuation =
       !journal.pending &&
       journal.completed.length < PRODUCTION_PUBLISHING_STEPS.length;
-    if (scope === "route" ? !route : scope === "setup" ? !setup : !continuation)
+    const allowed =
+      scope === "route"
+        ? route
+        : scope === "setup"
+          ? setup
+          : scope === "retirement"
+            ? retirement
+            : continuation;
+    if (!allowed)
       throw new DeploymentStoreError(
         409,
         scope === "route"
@@ -418,6 +431,17 @@ export async function claimInterruptedProductionSetup(
   deploymentId: string,
 ): Promise<DeploymentClaim> {
   return claimInterruptedProductionInspection(database, deploymentId, "setup");
+}
+/** Retirement inspection permits only never-ready startup or never-confirmed route-verify publications. */
+export async function claimInterruptedProductionRetirement(
+  database: typeof db,
+  deploymentId: string,
+): Promise<DeploymentClaim> {
+  return claimInterruptedProductionInspection(
+    database,
+    deploymentId,
+    "retirement",
+  );
 }
 /** Record independently inspected proof for exactly the original setup intent; later work remains interrupted. */
 export async function acknowledgeRecoveredProductionSetup(
