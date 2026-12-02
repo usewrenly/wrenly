@@ -1,4 +1,8 @@
-import { stopRuntimeApplication, stopRuntimeDatabaseBroker } from "./runtime-stop";
+import { inspectRetirementServiceAbsence } from "./service-absence";
+import {
+  stopRuntimeApplication,
+  stopRuntimeDatabaseBroker,
+} from "./runtime-stop";
 /** Fixed deployment-host entrypoint. It never loads instance settings or accepts shell commands. */
 import {
   ProductionRuntimeHostInspection,
@@ -138,56 +142,72 @@ if (import.meta.main) {
       signal,
     );
     const reply =
-      input.action === "stop-runtime-application" ? await stopRuntimeApplication(input, host.dockerId, signal)
-      : input.action === "stop-runtime-broker" ? await stopRuntimeDatabaseBroker(input, host.dockerId, signal)
-      : input.action === "inspect"
-        ? host
-        : input.action === "find-runtime-broker"
-          ? await findRuntimeDatabaseBroker(input, host.dockerId, signal)
-          : input.action === "verify-runtime-application-ready"
-            ? await verifyRuntimeApplicationReady(input, host.dockerId, signal)
-            : input.action === "restart-runtime-broker"
-              ? await restartRuntimeDatabaseBroker(input, host.dockerId, signal)
-              : input.action === "find-runtime-ingress"
-                ? await findRuntimeIngress(input, host.dockerId, signal)
-                : input.action === "find-runtime-application"
-                  ? await findRuntimeApplication(input, host.dockerId, signal)
-                  : input.action === "start-runtime-application"
-                    ? await startRuntimeApplication(
+      input.action === "inspect-retirement-service-absence"
+        ? await inspectRetirementServiceAbsence(input, host.dockerId, signal)
+        : input.action === "stop-runtime-application"
+          ? await stopRuntimeApplication(input, host.dockerId, signal)
+          : input.action === "stop-runtime-broker"
+            ? await stopRuntimeDatabaseBroker(input, host.dockerId, signal)
+            : input.action === "inspect"
+              ? host
+              : input.action === "find-runtime-broker"
+                ? await findRuntimeDatabaseBroker(input, host.dockerId, signal)
+                : input.action === "verify-runtime-application-ready"
+                  ? await verifyRuntimeApplicationReady(
+                      input,
+                      host.dockerId,
+                      signal,
+                    )
+                  : input.action === "restart-runtime-broker"
+                    ? await restartRuntimeDatabaseBroker(
                         input,
                         host.dockerId,
                         signal,
                       )
-                    : input.action === "create-runtime-broker"
-                      ? await createRuntimeDatabaseBroker(
-                          input,
-                          host.dockerId,
-                          signal,
-                        )
-                      : input.action === "inspect-runtime-broker"
-                        ? await inspectRuntimeDatabaseBroker(
+                    : input.action === "find-runtime-ingress"
+                      ? await findRuntimeIngress(input, host.dockerId, signal)
+                      : input.action === "find-runtime-application"
+                        ? await findRuntimeApplication(
                             input,
                             host.dockerId,
                             signal,
                           )
-                        : input.action === "inspect-runtime-application"
-                          ? await executeRuntimeApplicationInspection(
+                        : input.action === "start-runtime-application"
+                          ? await startRuntimeApplication(
                               input,
                               host.dockerId,
                               signal,
                             )
-                          : input.action === "create-runtime-network" ||
-                              input.action === "inspect-runtime-network"
-                            ? await executeRuntimeNetworkRequest(
+                          : input.action === "create-runtime-broker"
+                            ? await createRuntimeDatabaseBroker(
                                 input,
                                 host.dockerId,
                                 signal,
                               )
-                            : await executeRuntimeVolumeRequest(
-                                input,
-                                host.dockerId,
-                                signal,
-                              );
+                            : input.action === "inspect-runtime-broker"
+                              ? await inspectRuntimeDatabaseBroker(
+                                  input,
+                                  host.dockerId,
+                                  signal,
+                                )
+                              : input.action === "inspect-runtime-application"
+                                ? await executeRuntimeApplicationInspection(
+                                    input,
+                                    host.dockerId,
+                                    signal,
+                                  )
+                                : input.action === "create-runtime-network" ||
+                                    input.action === "inspect-runtime-network"
+                                  ? await executeRuntimeNetworkRequest(
+                                      input,
+                                      host.dockerId,
+                                      signal,
+                                    )
+                                  : await executeRuntimeVolumeRequest(
+                                      input,
+                                      host.dockerId,
+                                      signal,
+                                    );
     process.stdout.write(JSON.stringify(reply) + "\n");
   } catch {
     process.stderr.write("Deployment host inspection could not be verified.\n");

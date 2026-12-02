@@ -259,3 +259,23 @@ export async function inspectProductionProjectAvailability(
     throw new Error("Production availability could not be verified.");
   return row.available ? "ready" : "stopped";
 }
+
+/** Retirement proves runtime connections absent; it never terminates sessions or changes availability. */
+export async function assertProductionRuntimeIdle(
+  database: PostgresJsDatabase,
+  identity: ProductionClusterIdentity,
+  resourceId: string,
+  input: unknown,
+): Promise<void> {
+  const credentials = validateProductionProjectCredentials(resourceId, input);
+  await verifyProductionClusterAuthority(database, identity);
+  const rows = await database.execute(sql`select
+    exists(select 1 from pg_catalog.pg_database d join pg_catalog.pg_roles r on r.oid=d.datdba
+      where d.datname=${credentials.database} and r.rolname=${credentials.migrator.user})
+    and exists(select 1 from pg_catalog.pg_roles where rolname=${credentials.runtime.user}
+      and not rolsuper and not rolcreatedb and not rolcreaterole and not rolreplication and not rolbypassrls)
+    and not exists(select 1 from pg_catalog.pg_stat_activity where datname=${credentials.database}
+      and usename=${credentials.runtime.user}) as idle`);
+  if (rows[0]?.idle !== true)
+    throw new Error("Production runtime session absence is unverified.");
+}
