@@ -176,3 +176,25 @@ Sign in as the instance owner and open **Settings → Connections → Publishing
   avoids replaying unconfirmed SQL.
 - **Database schema version:** Ensure `bun run db:migrate` has been run in `packages/db`
   (migrations `0048+` are required for Production runtime maintenance).
+
+## Configure the published address
+
+A running Coolify service is not enough: Wrenly also checks the app's address and
+saved revision marker. For database-backed publishing, configure the domain on the
+**ingress** component, which forwards HTTP to the isolated application. Do not put
+the domain on the **application** component.
+
+1. Open the publication's service in Coolify, then **Domains → Add domain**.
+2. Select **ingress** as the service application and port **3000**.
+3. For a single-computer evaluation, use HTTP and a local name such as
+   `team-roadmap.localhost`. This address works only on that computer. For a real
+   server, use a domain whose DNS points to that server and configure HTTPS.
+4. Save the domain. Apply the updated routing to the ingress component in Coolify;
+   restarting an unchanged container alone may not apply new routing labels.
+5. Open the address and confirm the app loads. If Wrenly already recorded an
+   interrupted publication, follow the publishing recovery guide before retrying.
+   Do not create another publication just to clear its status.
+
+Automatic domain assignment for new database-backed publications is not currently
+implemented. This domain step is per published service; the PostgreSQL server and
+SSH deployment-host connections are one-time instance configuration.
