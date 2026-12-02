@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { readImportSource } from "../import-reader";
+import { readBindBaselineSource, readImportSource } from "../import-reader";
 import type { GitHubReadClient } from "@wrenly/source-control";
 function fixture(version = "15.5.28"): GitHubReadClient & { paths: string[] } {
   const content = JSON.stringify({ dependencies: { next: version } });
@@ -341,4 +341,67 @@ test("allowRiskReview rejects monorepo root before downloading unrelated source 
     ),
   ).rejects.toThrow("apps/docs, apps/web");
   expect(blobFetches).toBe(3);
+});
+
+test("readBindBaselineSource binds README-only and legacy-version repos without framework validation and marks bindOnly", async () => {
+  const readmeClient = buildRepoClient({
+    "README.md": "# Starter repo for Wrenly Laravel export\n",
+  });
+  for (const stack of ["laravel", "nextjs"] as const) {
+    const result = await readBindBaselineSource(
+      readmeClient,
+      { repositoryId: "12", ref: "main", stack },
+      new AbortController().signal,
+    );
+    expect(result.stack).toBe(stack);
+    expect(result.snapshot.repository.bindOnly).toBe(true);
+    expect(result.snapshot.files.map((f) => f.path)).toEqual(["README.md"]);
+  }
+
+  const next13Client = buildRepoClient({
+    "package.json": JSON.stringify({ dependencies: { next: "13.5.0" } }),
+  });
+  const boundNext13 = await readBindBaselineSource(
+    next13Client,
+    { repositoryId: "12", ref: "main", stack: "nextjs" },
+    new AbortController().signal,
+  );
+  expect(boundNext13.snapshot.repository.bindOnly).toBe(true);
+
+  const emptyRepoClient: GitHubReadClient = {
+    async get(path) {
+      if (path === "/repositories/12") {
+        return {
+          id: 12,
+          owner: { login: "studio" },
+          name: "notes",
+          private: true,
+          archived: false,
+          disabled: false,
+          size: 0,
+          default_branch: "main",
+        };
+      }
+      if (path.includes("/git/ref/heads/main")) {
+        const { GitHubRequestError } = await import("@wrenly/source-control");
+        throw new GitHubRequestError("http_error", 409);
+      }
+      throw new Error("Unexpected request");
+    },
+  };
+  await expect(
+    readBindBaselineSource(
+      emptyRepoClient,
+      { repositoryId: "12", ref: "main", stack: "laravel" },
+      new AbortController().signal,
+    ),
+  ).rejects.toThrow("no commits yet");
+
+  await expect(
+    readBindBaselineSource(
+      readmeClient,
+      { repositoryId: "12", ref: "../main", stack: "nextjs" },
+      new AbortController().signal,
+    ),
+  ).rejects.toThrow("regular branch");
 });

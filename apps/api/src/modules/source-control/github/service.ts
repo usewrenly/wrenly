@@ -8,6 +8,7 @@ import {
 import { reconcileSourcePush } from "../pushes/push-recovery";
 import { createSourceImportService } from "../imports/import-service";
 import {
+  GitHubRequestError,
   createGitHubReadClient,
   createGitHubAppManifest,
   readGitHubRepository,
@@ -62,6 +63,11 @@ const Repositories = z.object({
   total_count: z.number().int().min(0).max(MAX_REPOSITORIES),
   repositories: z.array(z.unknown()).max(PAGE_SIZE),
 });
+const BranchItem = z.object({ name: z.string().min(1).max(200) });
+const MAX_BRANCH_PAGES = 3;
+function isObjectRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
 /** Dependency construction performs no network calls or credential loading. */
 export function createGitHubConnectionService(
   database: typeof db,
@@ -92,7 +98,80 @@ export function createGitHubConnectionService(
         options.directory,
       ),
     prepareImport: imports.prepare,
+    prepareBind: imports.prepareBind,
     confirmImport: imports.confirm,
+    branches: async (principal, repositoryId, externalSignal) => {
+      if (!/^[1-9][0-9]{0,19}$/.test(repositoryId)) {
+        throw new SourceConnectionError(400, "Choose a repository.");
+      }
+      const signal = AbortSignal.any([
+        externalSignal,
+        AbortSignal.timeout(30000),
+      ]);
+      const personal = await readSourcePersonalToken(
+        database,
+        principal,
+        options.directory,
+      );
+      const client = createGitHubReadClient(personal.token);
+      const metadata = await client.get(`/repositories/${repositoryId}`, signal);
+      const repository = readGitHubRepository(metadata);
+      const defaultBranch =
+        isObjectRecord(metadata) &&
+        typeof metadata.default_branch === "string" &&
+        metadata.default_branch.length > 0
+          ? metadata.default_branch
+          : null;
+      const seen = new Set<string>();
+      const collected: string[] = [];
+      for (let page = 1; page <= MAX_BRANCH_PAGES; page++) {
+        let rawList: unknown;
+        try {
+          rawList = await client.get(
+            `/repos/${encodeURIComponent(repository.owner)}/${encodeURIComponent(repository.name)}/branches?per_page=${PAGE_SIZE}&page=${page}`,
+            signal,
+          );
+        } catch (error) {
+          if (
+            error instanceof GitHubRequestError &&
+            error.code === "http_error" &&
+            error.status === 409
+          ) {
+            break;
+          }
+          throw error;
+        }
+        const pageItems = z.array(BranchItem).max(PAGE_SIZE).parse(rawList);
+        for (const item of pageItems) {
+          if (!seen.has(item.name)) {
+            seen.add(item.name);
+            collected.push(item.name);
+          }
+        }
+        if (pageItems.length < PAGE_SIZE) break;
+      }
+      const ordered =
+        defaultBranch && seen.has(defaultBranch)
+          ? [defaultBranch, ...collected.filter((branch) => branch !== defaultBranch)]
+          : collected;
+      // Remote reads may outlive disconnect/suspension. Recheck before exposing their result.
+      const current = await readSourceConnectionStatus(database, principal);
+      if (
+        !current.connection ||
+        current.connection.needsAuthorization ||
+        current.connection.version !== personal.version
+      ) {
+        throw new SourceConnectionError(
+          409,
+          "Your GitHub connection changed. Reload it.",
+        );
+      }
+      return {
+        defaultBranch,
+        branches: ordered,
+        empty: ordered.length === 0,
+      };
+    },
     updateLimits: (principal, raw) =>
       saveConfiguredImportLimits(database, options.directory, principal, raw),
     status: async (principal) => {

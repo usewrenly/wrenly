@@ -8,6 +8,7 @@ import {
 /** Inspects selected source as data; never installs packages or executes repository configuration. */
 import { z } from "zod";
 import {
+  GitHubRequestError,
   detectSourceFramework,
   validateApplicationRoot,
   readGitHubRepository,
@@ -25,6 +26,14 @@ const Selection = z
     ref: z.string().max(120),
     applicationRoot: z.string().max(400).default(""),
     stack: z.enum(["auto", "nextjs", "laravel"]).default("auto"),
+  })
+  .strict();
+const BindSelection = z
+  .object({
+    repositoryId: z.string().regex(/^[1-9][0-9]{0,19}$/),
+    ref: z.string().max(120),
+    applicationRoot: z.string().max(400).default(""),
+    stack: z.enum(["nextjs", "laravel"]),
   })
   .strict();
 const MAX_RISK_PATHS_PER_FLAG = 25;
@@ -613,4 +622,134 @@ export async function readImportSource(
     riskFlags,
   };
   return { snapshot: updatedSnapshot, stack, riskFlags };
+}
+
+function assertValidRefSyntax(ref: string): void {
+  if (
+    (ref !== "" && !/^[A-Za-z0-9_][A-Za-z0-9_./-]*$/.test(ref)) ||
+    ref.includes("..") ||
+    ref.includes("//") ||
+    ref.endsWith("/") ||
+    ref.endsWith(".lock")
+  ) {
+    throw new SourceConnectionError(
+      400,
+      "Use a regular branch name or an exact commit SHA.",
+    );
+  }
+}
+
+/**
+ * Reads any committed GitHub repository tree as a baseline for pushing a Wrenly-owned project,
+ * skipping import-only framework and version checks on the remote repository.
+ */
+export async function readBindBaselineSource(
+  client: GitHubReadClient,
+  raw: unknown,
+  externalSignal: AbortSignal,
+  limits: SourceImportLimits = DEFAULT_IMPORT_LIMITS,
+): Promise<{
+  snapshot: GitHubSourceSnapshot;
+  stack: "nextjs" | "laravel";
+}> {
+  const parsed = BindSelection.safeParse(raw);
+  if (!parsed.success)
+    throw new SourceConnectionError(
+      400,
+      "Choose a repository, baseline branch or commit, and project framework.",
+    );
+  const input = parsed.data;
+  try {
+    validateApplicationRoot(input.applicationRoot);
+  } catch {
+    throw new SourceConnectionError(
+      400,
+      "Use a relative application directory such as apps/web, without a leading or trailing slash.",
+    );
+  }
+  assertValidRefSyntax(input.ref);
+
+  const signal = AbortSignal.any([
+    externalSignal,
+    AbortSignal.timeout(180_000),
+  ]);
+  const metadata = await client.get(`/repositories/${input.repositoryId}`, signal);
+  const repository = readGitHubRepository(metadata);
+  const selectedRef =
+    input.ref ||
+    (record(metadata) && typeof metadata.default_branch === "string"
+      ? metadata.default_branch
+      : "");
+  if (
+    !selectedRef ||
+    !/^[A-Za-z0-9_][A-Za-z0-9_./-]*$/.test(selectedRef) ||
+    selectedRef.includes("..") ||
+    selectedRef.includes("//") ||
+    selectedRef.endsWith("/") ||
+    selectedRef.endsWith(".lock")
+  ) {
+    throw new SourceConnectionError(
+      409,
+      "This repository has no commits or default branch yet. Initialize it with a README on GitHub before connecting.",
+    );
+  }
+
+  let commitId = selectedRef;
+  if (!/^[a-f0-9]{40}$/.test(commitId)) {
+    let ref: unknown;
+    try {
+      ref = await client.get(
+        `/repos/${repository.owner}/${repository.name}/git/ref/heads/${selectedRef}`,
+        signal,
+      );
+    } catch (error) {
+      if (
+        error instanceof GitHubRequestError &&
+        error.code === "http_error" &&
+        (error.status === 409 ||
+          (error.status === 404 &&
+            (repository.sizeKb === 0 || input.ref === "")))
+      ) {
+        throw new SourceConnectionError(
+          409,
+          "This repository has no commits yet. Initialize it with a README on GitHub before connecting.",
+        );
+      }
+      throw error;
+    }
+    if (
+      !record(ref) ||
+      !record(ref.object) ||
+      ref.object.type !== "commit" ||
+      typeof ref.object.sha !== "string" ||
+      !/^[a-f0-9]{40}$/.test(ref.object.sha)
+    ) {
+      throw new SourceConnectionError(
+        409,
+        "That branch could not be resolved. Choose an exact commit or another branch.",
+      );
+    }
+    commitId = ref.object.sha;
+  }
+
+  const snapshot = await readGitHubSnapshot(
+    client,
+    repository,
+    commitId,
+    signal,
+    input.applicationRoot,
+    limits,
+    { interactiveReview: true },
+  );
+  const measured = measureSnapshotBytes(snapshot.files);
+  return {
+    snapshot: {
+      ...snapshot,
+      repository: { ...snapshot.repository, bindOnly: true },
+      textBytes: measured.textBytes,
+      assetBytes: measured.assetBytes,
+      totalBytes: measured.totalBytes,
+    },
+    stack: input.stack,
+  };
 }

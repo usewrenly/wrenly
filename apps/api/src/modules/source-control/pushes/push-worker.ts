@@ -111,10 +111,20 @@ export async function executeSourcePush(
   const review = claim.review,
     root = sourceRepositoryPath(review.repository);
   try {
-    readGitHubRepository(
-      await client.get(`/repositories/${review.repository.id}`, signal),
-      review.repository,
+    const repoMeta = await client.get(
+      `/repositories/${review.repository.id}`,
+      signal,
     );
+    readGitHubRepository(repoMeta, review.repository);
+    if (
+      record(repoMeta) &&
+      typeof repoMeta.default_branch === "string" &&
+      review.branch === repoMeta.default_branch
+    ) {
+      throw new Error(
+        "Cannot push directly to the repository's default branch.",
+      );
+    }
     if (
       (await readSourceBranch(
         client,

@@ -41,7 +41,17 @@ export interface GitHubConnectionService {
     raw: unknown,
     signal: AbortSignal,
   ): Promise<unknown>;
+  prepareBind?(
+    principal: AccessPrincipal,
+    raw: unknown,
+    signal: AbortSignal,
+  ): Promise<unknown>;
   confirmImport?(principal: AccessPrincipal, raw: unknown): Promise<unknown>;
+  branches?(
+    principal: AccessPrincipal,
+    repositoryId: string,
+    signal: AbortSignal,
+  ): Promise<unknown>;
   updateLimits?(principal: AccessPrincipal, raw: unknown): Promise<unknown>;
   status(principal: AccessPrincipal): Promise<unknown>;
   begin(
@@ -68,7 +78,9 @@ export interface GitHubConnectionHandlers {
   confirmPush(request: Request): Promise<Response>;
   recoverPush(request: Request): Promise<Response>;
   prepareImport(request: Request): Promise<Response>;
+  prepareBind?(request: Request): Promise<Response>;
   confirmImport(request: Request): Promise<Response>;
+  branches?(request: Request): Promise<Response>;
   updateLimits?(request: Request): Promise<Response>;
   status(request: Request): Promise<Response>;
   start(request: Request): Promise<Response>;
@@ -342,11 +354,37 @@ export function createGitHubConnectionHandlers(options: {
           request.signal,
         );
       }),
+    prepareBind: (request) =>
+      boundary(request, true, async (principal) => {
+        if (!options.service.prepareBind)
+          throw new SourceConnectionError(
+            503,
+            "Repository baseline review is unavailable.",
+          );
+        return options.service.prepareBind(
+          principal,
+          await json(request),
+          request.signal,
+        );
+      }),
     confirmImport: (request) =>
       boundary(request, true, async (principal) => {
         if (!options.service.confirmImport)
           throw new SourceConnectionError(503, "Source import is unavailable.");
         return options.service.confirmImport(principal, await json(request));
+      }),
+    branches: (request) =>
+      boundary(request, false, async (principal) => {
+        if (!options.service.branches)
+          throw new SourceConnectionError(
+            503,
+            "Branch listing is unavailable.",
+          );
+        return options.service.branches(
+          principal,
+          new URL(request.url).searchParams.get("repositoryId") ?? "",
+          request.signal,
+        );
       }),
     updateLimits: (request) =>
       boundary(request, true, async (principal) => {
