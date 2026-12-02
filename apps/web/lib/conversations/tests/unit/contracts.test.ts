@@ -36,3 +36,11 @@ test('saved database choices survive recovery and malformed choices are never si
   expect(parseConversationHistory({ ...empty, turns: [turn], latestTurn: turn }).latestTurn?.database).toEqual(database)
   expect(() => parseConversationHistory({ ...empty, latestTurn: { ...turn, database: { ...database, environment: 'production' } } })).toThrow()
 })
+
+test('retryTurnId is preserved across recovery and rejects invalid or conflicting attachments', () => {
+  const retryTurnId = crypto.randomUUID()
+  const request = { message: 'Retry failed prompt', mode: 'auto' as const, baseBuildId: null, retryTurnId }
+  expect(parseConversationRequest(JSON.parse(JSON.stringify(request)))).toEqual(request)
+  expect(() => parseConversationRequest({ ...request, retryTurnId: 'bad-id' })).toThrow('could not be restored')
+  expect(() => parseConversationRequest({ ...request, attachmentIds: [crypto.randomUUID()] })).toThrow('could not be restored')
+})

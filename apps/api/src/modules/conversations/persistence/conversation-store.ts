@@ -54,6 +54,7 @@ const MAX_HISTORY_PAGE = 100;
 const MAX_TURN_ERROR_CHARS = 1000;
 const TURN_LEASE_MS = 30_000;
 const ACTIVE_STATUSES = ["queued", "running", "waiting_build"] as const;
+const RETRYABLE_TURN_STATUSES = new Set(["failed", "interrupted", "cancelled"]);
 const UuidSchema = z.string().uuid();
 type Database = typeof db;
 export type ConversationTransaction = Parameters<
@@ -169,6 +170,44 @@ export async function lockConversationClaim(
     logFailure("lock claim", error);
     throw error;
   }
+}
+
+/** Validates a retryable conversation turn and preserves its saved attachment references. */
+export async function resolveRetryTurnAttachments(input: {
+  sourceTurn: Pick<Turn, "status" | "attachmentsV1"> | undefined;
+  hasAction: boolean;
+  provider: string;
+  model: string;
+  transaction: ConversationTransaction;
+  validateAttachments?: ConversationAdmissionDependencies["validateAttachments"];
+}): Promise<AttachmentSnapshot> {
+  if (!input.sourceTurn)
+    throw new ConversationStoreError(404, "Conversation turn not found");
+  if (!RETRYABLE_TURN_STATUSES.has(input.sourceTurn.status))
+    throw new ConversationStoreError(
+      409,
+      "Only failed, interrupted or cancelled turns can be retried.",
+    );
+  if (input.hasAction)
+    throw new ConversationStoreError(
+      409,
+      "Retry the linked build instead of the conversation turn.",
+    );
+  const attachmentsV1 = parseAttachmentSnapshot(input.sourceTurn.attachmentsV1);
+  if (attachmentsV1.files.length) {
+    if (!input.validateAttachments)
+      throw new ConversationStoreError(
+        409,
+        "Attachments are not enabled on this instance yet.",
+      );
+    await input.validateAttachments(
+      input.transaction,
+      input.provider,
+      input.model,
+      attachmentsV1,
+    );
+  }
+  return attachmentsV1;
 }
 
 /** Persists a message and immutable execution settings once, without calling a model. */
@@ -323,6 +362,28 @@ export async function admitConversationTurn(
             : "The selected model provider is unavailable.",
         );
       }
+      let sourceTurn: Turn | undefined;
+      let sourceHasAction = false;
+      if (input.retryTurnId) {
+        if (!conversation)
+          throw new ConversationStoreError(404, "Conversation turn not found");
+        [sourceTurn] = await transaction
+          .select()
+          .from(conversationTurns)
+          .where(
+            and(
+              eq(conversationTurns.id, input.retryTurnId),
+              eq(conversationTurns.conversationId, conversation.id),
+            ),
+          );
+        if (sourceTurn) {
+          const [action] = await transaction
+            .select({ turnId: conversationActions.turnId })
+            .from(conversationActions)
+            .where(eq(conversationActions.turnId, sourceTurn.id));
+          sourceHasAction = Boolean(action);
+        }
+      }
       if (!conversation) {
         [conversation] = await transaction
           .insert(conversations)
@@ -342,10 +403,22 @@ export async function admitConversationTurn(
         skills: await freezeProjectSkills(transaction, projectId),
       };
       const turnId = crypto.randomUUID();
-      if (input.attachmentIds?.length && !dependencies.validateAttachments)
-        throw new ConversationStoreError(409, "Attachments are not enabled on this instance yet.");
-      const attachmentsV1 = await bindRequestAttachments(transaction, userId, projectId, turnId, input.attachmentIds ?? []);
-      if (attachmentsV1.files.length) await dependencies.validateAttachments!(transaction, provider, model, attachmentsV1);
+      let attachmentsV1: AttachmentSnapshot;
+      if (input.retryTurnId) {
+        attachmentsV1 = await resolveRetryTurnAttachments({
+          sourceTurn,
+          hasAction: sourceHasAction,
+          provider,
+          model,
+          transaction,
+          validateAttachments: dependencies.validateAttachments,
+        });
+      } else {
+        if (input.attachmentIds?.length && !dependencies.validateAttachments)
+          throw new ConversationStoreError(409, "Attachments are not enabled on this instance yet.");
+        attachmentsV1 = await bindRequestAttachments(transaction, userId, projectId, turnId, input.attachmentIds ?? []);
+        if (attachmentsV1.files.length) await dependencies.validateAttachments!(transaction, provider, model, attachmentsV1);
+      }
       await transaction
         .insert(conversationTurns)
         .values({

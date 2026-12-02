@@ -10,6 +10,7 @@ export const MAX_MESSAGE_CHARS = 16_000;
 export const ConversationRequestSchema = z
   .object({
     attachmentIds: z.array(z.string().uuid()).max(4).refine(ids => new Set(ids).size === ids.length).optional(),
+    retryTurnId: z.string().uuid().optional(),
     message: z.string().trim().min(1).max(MAX_MESSAGE_CHARS),
     mode: z.enum(["auto", "ask", "build", "plan"]).default("auto"),
     baseBuildId: z.string().uuid().nullable().default(null),
@@ -17,7 +18,16 @@ export const ConversationRequestSchema = z
     database: BuildDatabaseSelection.optional(),
     provider: z.string().trim().min(1).max(100).optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.retryTurnId && value.attachmentIds?.length) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["attachmentIds"],
+        message: "Retry uses saved attachments from the previous turn.",
+      });
+    }
+  });
 
 const ContentSchema = z.string().trim().min(1).max(MAX_MESSAGE_CHARS);
 export const ConversationDecisionSchema = z.discriminatedUnion("type", [
