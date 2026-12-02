@@ -65,14 +65,99 @@ test("relay route metadata must match the independent route and never applies to
 });
 
 test("generated ingress variables must match the independently verified domain and fixed port", () => {
-  const generated = ["SERVICE_URL_INGRESS=http://team.localhost", "SERVICE_FQDN_INGRESS=team.localhost", "SERVICE_URL_INGRESS_3000=http://team.localhost:3000", "SERVICE_FQDN_INGRESS_3000=team.localhost:3000"];
-  const check = (values: string[], service: "ingress" | "application" = "ingress", route = "http://team.localhost/"): boolean => matchesRuntimeEnvironment([...image, ...metadata(service), ...values], image, labels, deploymentId, service, route);
-  expect(check(generated)).toBe(true);
-  expect(check(generated, "application")).toBe(false);
+  const generated = [
+    "SERVICE_URL_INGRESS=http://team.localhost",
+    "SERVICE_FQDN_INGRESS=team.localhost",
+    "SERVICE_URL_INGRESS_3000=http://team.localhost:3000",
+    "SERVICE_FQDN_INGRESS_3000=team.localhost:3000",
+  ];
+  const ingressSlash = generated.map((value) =>
+    value.startsWith("SERVICE_URL_INGRESS_3000=")
+      ? "SERVICE_URL_INGRESS_3000=/"
+      : value,
+  );
+  const check = (
+    values: string[],
+    service: "ingress" | "application" = "ingress",
+    route?: string,
+  ): boolean =>
+    matchesRuntimeEnvironment(
+      [...image, ...metadata(service), ...values],
+      image,
+      labels,
+      deploymentId,
+      service,
+      route,
+    );
+
+  // Ingress accepts both full :3000 URL and literal "/" when expectedRoute is verified.
+  expect(check(generated, "ingress", "http://team.localhost/")).toBe(true);
+  expect(check(ingressSlash, "ingress", "http://team.localhost/")).toBe(true);
+  expect(check(generated, "ingress")).toBe(false);
+  expect(check(ingressSlash, "ingress")).toBe(false);
   expect(check(generated, "ingress", "http://other.localhost/")).toBe(false);
   for (let index = 0; index < generated.length; index++) {
-    expect(check(generated.map((value, i) => i === index ? `${value}/wrong` : value))).toBe(false);
+    expect(
+      check(
+        generated.map((value, i) => (i === index ? `${value}/wrong` : value)),
+        "ingress",
+        "http://team.localhost/",
+      ),
+    ).toBe(false);
   }
-  expect(check([...generated, "SERVICE_URL_APPLICATION=http://team.localhost"])).toBe(false);
-  expect(check([...generated, "SERVICE_URL_INGRESS_4000=http://team.localhost:4000"])).toBe(false);
+
+  // Application receives all four Coolify generated vars cleanly with or without expectedRoute.
+  expect(check(generated, "application", "http://team.localhost/")).toBe(true);
+  expect(check(generated, "application")).toBe(true);
+  expect(check(generated, "application", "http://other.localhost/")).toBe(false);
+  expect(check(ingressSlash, "application", "http://team.localhost/")).toBe(false);
+  expect(check(ingressSlash, "application")).toBe(false);
+  expect(check(generated.slice(0, 3), "application")).toBe(false);
+  expect(
+    check(
+      [...generated, "COOLIFY_URL=http://team.localhost"],
+      "application",
+      "http://team.localhost/",
+    ),
+  ).toBe(false);
+  expect(
+    check(
+      [...generated, "COOLIFY_FQDN=team.localhost"],
+      "application",
+      "http://team.localhost/",
+    ),
+  ).toBe(false);
+  for (const invalidUrl of [
+    "https://user:pass@team.localhost",
+    "http://team.localhost/path",
+    "http://team.localhost:8080",
+    "not-a-url",
+  ]) {
+    expect(
+      check(
+        generated.map((value) =>
+          value.startsWith("SERVICE_URL_INGRESS=")
+            ? `SERVICE_URL_INGRESS=${invalidUrl}`
+            : value,
+        ),
+        "application",
+      ),
+    ).toBe(false);
+  }
+  expect(
+    check(
+      generated.map((value) =>
+        value.startsWith("SERVICE_FQDN_INGRESS=")
+          ? "SERVICE_FQDN_INGRESS=other.localhost"
+          : value,
+      ),
+      "application",
+    ),
+  ).toBe(false);
+  expect(
+    check([...generated, "SERVICE_URL_APPLICATION=http://team.localhost"], "ingress", "http://team.localhost/"),
+  ).toBe(false);
+  expect(
+    check([...generated, "SERVICE_URL_INGRESS_4000=http://team.localhost:4000"], "application"),
+  ).toBe(false);
 });

@@ -7,6 +7,7 @@ import {
   discoverDatabaseRuntimeService,
   type DatabaseRuntimePlacement,
   verifyDatabaseRuntimeService,
+  readDatabaseRuntimeServiceRoute,
   type DeploymentProviderClient,
 } from "@wrenly/deploy";
 import {
@@ -212,11 +213,23 @@ export async function inspectProductionStartEffect(
   )
     throw new Error("Stopped application identity changed.");
   if (effect.step === "service-start") {
+    const expectedRoute =
+      composition.version === 2
+        ? await readDatabaseRuntimeServiceRoute(
+            runtime.client,
+            service.serviceId,
+            composition,
+            signal,
+          )
+        : null;
+    await input.assertHeld();
+    signal.throwIfAborted();
     const ingress = ProductionRuntimeApplicationReply.parse(
       await send({
         ...base,
         action: "find-runtime-ingress",
         imageId: runtime.ingressImageId,
+        ...(expectedRoute ? { expectedRoute } : {}),
       }),
     );
     valid(ingress, runtime.ingressImageId);

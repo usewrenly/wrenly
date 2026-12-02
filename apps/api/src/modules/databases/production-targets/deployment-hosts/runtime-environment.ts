@@ -9,6 +9,26 @@ function isServerAddress(value: string): boolean {
   return Boolean(isIP(value)) || (value.length <= MAX_DNS_NAME_LENGTH &&
     value.split(".").every(label => DNS_LABEL.test(label)));
 }
+function parseSafeRouteOrigin(value: string): URL | null {
+  try {
+    const route = new URL(value);
+    if (
+      !["http:", "https:"].includes(route.protocol) ||
+      route.username ||
+      route.password ||
+      route.pathname !== "/" ||
+      route.search ||
+      route.hash ||
+      route.port ||
+      !isServerAddress(route.hostname)
+    )
+      return null;
+    return route;
+  } catch {
+    return null;
+  }
+}
+
 const SERVICE_ID = /^[a-zA-Z0-9_-]{1,100}$/;
 function entries(values: string[] | null): Map<string, string> | null {
   const result = new Map<string, string>();
@@ -77,19 +97,39 @@ export function matchesRuntimeEnvironment(
     received.delete("COOLIFY_URL");
     received.delete("COOLIFY_FQDN");
   }
-  const generatedKeys = ["SERVICE_URL_INGRESS", "SERVICE_FQDN_INGRESS", "SERVICE_URL_INGRESS_3000", "SERVICE_FQDN_INGRESS_3000"];
-  if (generatedKeys.some(name => received.has(name))) {
-    if (service !== "ingress" || !expectedRoute) return false;
-    try {
-      const route = new URL(expectedRoute);
-      if (!["http:", "https:"].includes(route.protocol) || route.username || route.password ||
-          route.pathname !== "/" || route.search || route.hash || route.port) return false;
-      const values = [route.origin, route.host, `${route.origin}:3000`, `${route.host}:3000`];
-      for (const [index, name] of generatedKeys.entries()) {
-        if (received.has(name) && received.get(name) !== values[index]) return false;
+  const generatedKeys = [
+    "SERVICE_URL_INGRESS",
+    "SERVICE_FQDN_INGRESS",
+    "SERVICE_URL_INGRESS_3000",
+    "SERVICE_FQDN_INGRESS_3000",
+  ];
+  if (generatedKeys.some((name) => received.has(name))) {
+    // Coolify injects all four SERVICE_*_INGRESS* variables into every service in
+    // the stack (preserving "/" on ingress when declared in Compose v2).
+    const route = expectedRoute
+      ? parseSafeRouteOrigin(expectedRoute)
+      : service === "application" &&
+          generatedKeys.every((name) => received.has(name))
+        ? parseSafeRouteOrigin(received.get("SERVICE_URL_INGRESS") ?? "")
+        : null;
+    if (!route) return false;
+    const expectedValues: Record<string, string[]> = {
+      SERVICE_URL_INGRESS: [route.origin],
+      SERVICE_FQDN_INGRESS: [route.host],
+      SERVICE_URL_INGRESS_3000:
+        service === "ingress"
+          ? ["/", `${route.origin}:3000`]
+          : [`${route.origin}:3000`],
+      SERVICE_FQDN_INGRESS_3000: [`${route.host}:3000`],
+    };
+    for (const name of generatedKeys) {
+      if (received.has(name)) {
+        const value = received.get(name);
+        if (value === undefined || !expectedValues[name]!.includes(value))
+          return false;
         received.delete(name);
       }
-    } catch { return false; }
+    }
   }
   // No prefix wildcard: NODE_OPTIONS, database URLs and all unknown additions fail.
   return received.size === 0;
