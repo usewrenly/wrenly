@@ -16,7 +16,7 @@ PURPOSE: Start the exact prepared app with runtime-only database settings delive
 INPUTS: Bounded versioned framework/resource/runtime-role/stable-Laravel-key input; verified image and socket volumes supplied by publishing.
 OUTPUTS: Fixed readiness marker and running offline app; no plaintext Docker Env or host credential file.
 STEPS:
-1. Require privileged PID1 inside the trusted runtime image and bound stdin to five seconds/eight KiB.
+1. Require privileged PID1 inside the trusted runtime image and bound input to a two-minute deadline and an eight-KiB versioned length frame. Complete input does not require EOF.
 2. Validate exact fields and runtime role ownership before spawning any generated process.
 3. Prepare only fixed Laravel temporary directories, then start the app as UID/GID1000 with process-local settings.
 4. Start the guardian-owned Unix HTTP bridge; probe localhost under a bounded startup deadline.

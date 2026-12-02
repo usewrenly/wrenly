@@ -65,7 +65,10 @@ The API build now includes `dist/runtime-host.js`. Installing that helper is par
 of deployment-host setup; installing it alone does not enable database-backed publishing.
 
 `application-start.ts` starts the saved app guardian after checking its broker and
-container. It sends only the runtime role and framework startup settings. A second
+container. New starts require the protocol-2 image label and send one bounded,
+length-prefixed frame with only the runtime role and framework startup settings.
+The attach channel stays open until the guardian acknowledges readiness; closing
+stdin early would disconnect that acknowledgement under Compose. A second
 request to an already-running app is refused. The guardian starts the generated
 process as user 1000 and emits its own readiness marker. This proves local startup,
 not the public URL or a successful database transaction.

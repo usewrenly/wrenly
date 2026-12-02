@@ -113,7 +113,7 @@ export function inspectProductionApplicationContainer(
       container.Id !== scope.containerId ||
       container.Image !== scope.imageId ||
       image.Id !== scope.imageId ||
-      image.Config.Labels["io.wrenly.database-runtime-version"] !== "1" ||
+      !["1", "2"].includes(image.Config.Labels["io.wrenly.database-runtime-version"] ?? "") ||
       Object.entries(labels).some(
         ([key, value]) => container.Config.Labels[key] !== value,
       ) ||

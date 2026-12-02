@@ -632,7 +632,7 @@ Bun.serve({hostname:"127.0.0.1",port:3000,async fetch(request){
       ]);
       await Bun.write(
         join(fixture, "Dockerfile"),
-        'FROM oven/bun:alpine\nUSER 0:0\nWORKDIR /app\nCOPY guardian.js /wrenly/production-application.js\nCOPY next.js /app/node_modules/next/dist/bin/next\nLABEL io.wrenly.database-runtime-version="1"\nENTRYPOINT ["bun","--no-env-file","/wrenly/production-application.js"]\nCMD []\n',
+        'FROM oven/bun:alpine\nUSER 0:0\nWORKDIR /app\nCOPY guardian.js /wrenly/production-application.js\nCOPY next.js /app/node_modules/next/dist/bin/next\nLABEL io.wrenly.database-runtime-version="2"\nENTRYPOINT ["bun","--no-env-file","/wrenly/production-application.js"]\nCMD []\n',
       );
       await command(["docker", "build", "-t", imageTag, fixture]);
       const appImage = await docker.getImage(imageTag).inspect(),
