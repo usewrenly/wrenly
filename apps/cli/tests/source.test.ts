@@ -61,6 +61,8 @@ test("preparation preserves private secrets and refuses existing destinations or
     );
     expect((await readState(directory)).id).toBe(state.id);
     const env = await readFile(join(directory, ".env"), "utf8");
+    expect(env).toContain("WRENLY_LOCAL_CLI_PROVIDERS_ENABLED=false");
+    expect(env).toContain("WRENLY_MODEL_TIMEOUT_SECONDS=180");
     const auth = env.match(/WRENLY_AUTH_SECRET=([a-f0-9]{64})/)?.[1];
     expect(auth).toHaveLength(64);
     expect((await lstat(join(directory, ".env"))).mode & 0o777).toBe(0o600);
