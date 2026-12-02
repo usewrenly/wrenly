@@ -117,6 +117,8 @@ export async function loadProductionProjectKey(
   return loadDatabaseKey(
     join(directory, "production-project-keys"),
     Boolean(saved),
+    // Project provisioning credentials do not encrypt Development backup archives.
+    join(directory, "production-project-backups"),
   );
 }
 /** Explicit confirmation freezes the verified server revision and creates passwords once, never during retry. */

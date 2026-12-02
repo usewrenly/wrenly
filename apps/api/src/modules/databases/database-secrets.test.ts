@@ -98,3 +98,23 @@ test("orphaned backup storage prevents replacement keys after incomplete metadat
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test("independent credential keys ignore unrelated backups but retain their own archive guard", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "wrenly-key-domains-"));
+  try {
+    await mkdir(join(directory, "database-backups"));
+    await writeFile(join(directory, "database-backups", "retained"), "fixture");
+    const scoped = join(directory, "production-project-backups");
+    const keyPath = join(directory, "production-project-keys");
+    const key = await loadDatabaseKey(keyPath, false, scoped);
+    expect((await loadDatabaseKey(keyPath, true, scoped)).equals(key)).toBe(true);
+    await rm(join(keyPath, "database-key"));
+    await expect(loadDatabaseKey(keyPath, true, scoped)).rejects.toThrow("missing");
+    await mkdir(scoped);
+    await writeFile(join(scoped, "retained"), "fixture");
+    await expect(loadDatabaseKey(keyPath, false, scoped)).rejects.toThrow("backup storage exists");
+    await expect(loadDatabaseKey(join(directory, "database-keys"), false)).rejects.toThrow("backup storage exists");
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
