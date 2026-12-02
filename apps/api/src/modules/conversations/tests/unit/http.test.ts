@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { createConversationHttpHandlers } from "../../http/http";
 import {
   ConversationStoreError,
+  resolveRetryTurnAttachments,
+  type ConversationTransaction,
   type ConversationTurnSnapshot,
 } from "../../persistence/conversation-store";
 import { createApp } from "../../../../app";
@@ -256,4 +258,94 @@ test("conversation replay reauthorizes before further snapshots after revocation
   active = false;
   await expect(reader.read()).rejects.toThrow();
   expect(reads).toBe(before);
+});
+
+test("retrying a failed turn preserves and re-validates saved attachments while rejecting ineligible turns", async () => {
+  const f = fixture();
+  expect(
+    (
+      await f.handlers.create(
+        request("/", {
+          message: "Use this reference",
+          retryTurnId: ID,
+          attachmentIds: [crypto.randomUUID()],
+        }),
+        ID,
+      )
+    ).status,
+  ).toBe(400);
+  expect(f.calls).toEqual([]);
+
+  const savedSnapshot = {
+    version: 1 as const,
+    files: [
+      {
+        id: crypto.randomUUID(),
+        objectId: crypto.randomUUID(),
+        name: "mockup.webp",
+        mediaType: "image/webp" as const,
+        byteLength: 1024,
+        sha256: "a".repeat(64),
+      },
+    ],
+  };
+  const tx = {} as ConversationTransaction;
+  let validated = 0;
+  for (const status of ["failed", "interrupted", "cancelled"] as const) {
+    const resolved = await resolveRetryTurnAttachments({
+      sourceTurn: { status, attachmentsV1: savedSnapshot },
+      hasAction: false,
+      provider: "provider",
+      model: "model",
+      transaction: tx,
+      validateAttachments: async (_tx, provider, model, snapshot) => {
+        validated++;
+        expect(provider).toBe("provider");
+        expect(model).toBe("model");
+        expect(snapshot).toEqual(savedSnapshot);
+      },
+    });
+    expect(resolved).toEqual(savedSnapshot);
+  }
+  expect(validated).toBe(3);
+
+  await expect(
+    resolveRetryTurnAttachments({
+      sourceTurn: undefined,
+      hasAction: false,
+      provider: "provider",
+      model: "model",
+      transaction: tx,
+    }),
+  ).rejects.toMatchObject({ status: 404 });
+
+  await expect(
+    resolveRetryTurnAttachments({
+      sourceTurn: { status: "completed", attachmentsV1: savedSnapshot },
+      hasAction: false,
+      provider: "provider",
+      model: "model",
+      transaction: tx,
+    }),
+  ).rejects.toMatchObject({ status: 409 });
+
+  await expect(
+    resolveRetryTurnAttachments({
+      sourceTurn: { status: "failed", attachmentsV1: savedSnapshot },
+      hasAction: true,
+      provider: "provider",
+      model: "model",
+      transaction: tx,
+    }),
+  ).rejects.toMatchObject({ status: 409 });
+
+  await expect(
+    resolveRetryTurnAttachments({
+      sourceTurn: { status: "failed", attachmentsV1: savedSnapshot },
+      hasAction: false,
+      provider: "provider",
+      model: "model",
+      transaction: tx,
+    }),
+  ).rejects.toMatchObject({ status: 409 });
 });
