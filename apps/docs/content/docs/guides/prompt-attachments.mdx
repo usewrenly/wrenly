@@ -38,16 +38,22 @@ Wrenly reports this before starting the model request; use fewer or smaller imag
 ## Choose a model that accepts images
 
 Text references work with text models. Images need a model and endpoint that accept
-OpenAI-compatible image messages. If you are an instance owner and attach an image while a
-saved model is not yet marked for images, the composer prompts you to enable image inputs for
-that model right in place. You can also manage the exact list of supported model IDs under
-**Settings → Providers → Edit → Images** on a saved connection. A catalog listing alone does
-not establish that an endpoint supports images.
+OpenAI-compatible image messages, **or** a local CLI provider that supports local image
+attachments (**Antigravity CLI (`agy`)** including Gemini fallback, and **Codex CLI (`codex`)**;
+`Claude Code CLI` and legacy non-`agy` `Gemini CLI` remain text-only). If you are an instance owner
+and attach an image while a saved model is not yet marked for images, the composer prompts you
+to enable image inputs for that model right in place. You can also manage the exact list of
+supported model IDs under **Settings → Providers → Edit → Images** on a saved connection.
+A catalog listing alone does not establish that an endpoint supports images.
 
 Wrenly checks this setting when accepting the prompt and again before contacting the
 model. It does not silently switch models or discard an image. If the setting changes,
 review the selected model before retrying. Environment-only connections must first be
 saved through provider settings to configure this capability.
+
+When a conversation turn fails before building and you click **Retry response**, Wrenly
+automatically carries over and re-validates the original turn's saved attachments so you do not
+have to re-upload them.
 
 ## Where files go
 
