@@ -23,10 +23,38 @@ function protectedHeaders(controlOrigin: string, origins: string[] = []): Header
     'content-security-policy': `frame-ancestors ${controlOrigin}; base-uri 'none'; object-src 'none'; default-src 'self' data: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: ${origins.join(' ')}; media-src 'self' data: blob: ${origins.join(' ')}; connect-src 'self'; frame-src 'none'; form-action 'self'`,
     'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=()', 'x-content-type-options': 'nosniff' })
 }
+/**
+ * COMPONENT: Preview application cookie partitioner
+ * PURPOSE: Keep upstream app session/CSRF cookies working inside isolated preview iframes.
+ * INPUTS: One raw upstream Set-Cookie header and whether partitioned SameSite=None is allowed.
+ * OUTPUTS: Host-only Set-Cookie header safe for preview iframe storage.
+ * STEPS: Split attributes, strip Domain= always, replace Secure/SameSite/Partitioned when enabled.
+ * EDGE CASES: Malformed header without "=" is returned unchanged; preserves HttpOnly/Path/Expires.
+ * ERROR STATES: Invalid Domain attributes never widen cookie scope across hosts.
+ */
+export function partitionPreviewAppSetCookie(cookie: string, allowPartitioned: boolean): string {
+  const parts = cookie.split(';')
+  const pair = parts[0]?.trim()
+  if (!pair || !pair.includes('=')) return cookie
+  const attributes: string[] = []
+  for (const rawAttribute of parts.slice(1)) {
+    const attribute = rawAttribute.trim()
+    if (!attribute) continue
+    const lower = attribute.toLowerCase()
+    if (lower.startsWith('domain=')) continue
+    if (allowPartitioned && (lower === 'secure' || lower === 'partitioned' || lower.startsWith('samesite='))) continue
+    attributes.push(attribute)
+  }
+  if (allowPartitioned) attributes.push('Secure', 'SameSite=None', 'Partitioned')
+  return [pair, ...attributes].join('; ')
+}
+
 /** A separate listener; caller validates configuration and never mounts this under the control /api origin. */
 export function createPreviewGateway(dependencies: PreviewGatewayDependencies): (request: Request) => Promise<Response> {
   const base = new URL(dependencies.baseUrl)
   const control = new URL(dependencies.controlOrigin).origin
+  // Partitioned third-party cookies require Secure, which Chromium treats as trustworthy on https: and *.localhost.
+  const allowPartitioned = base.protocol === 'https:' || base.hostname === 'localhost' || base.hostname.endsWith('.localhost')
   return async request => {
     try {
       const url = new URL(request.url)
@@ -85,6 +113,11 @@ export function createPreviewGateway(dependencies: PreviewGatewayDependencies): 
       catch { dispose(); return new Response('Preview runtime unavailable.', { status: 502, headers }) }
       const responseHeaders = new Headers(upstream.headers)
       for (const [name, value] of headers) responseHeaders.set(name, value)
+      const upstreamCookies = upstream.headers.getSetCookie()
+      responseHeaders.delete('set-cookie')
+      for (const setCookie of upstreamCookies) {
+        responseHeaders.append('set-cookie', partitionPreviewAppSetCookie(setCookie, allowPartitioned))
+      }
       responseHeaders.delete('x-frame-options'); responseHeaders.delete('x-wrenly-preview-upstream'); responseHeaders.delete('content-length'); responseHeaders.delete('content-encoding')
       if (!upstream.body) { dispose(); return new Response(null, { status: upstream.status, headers: responseHeaders }) }
       const reader = upstream.body.getReader()
