@@ -21,6 +21,7 @@ export interface SourceRepository {
   name: string;
   private: boolean;
   sizeKb?: number;
+  bindOnly?: boolean;
   riskAcknowledged?: boolean;
   riskFlags?: SourceImportRiskFlag[];
 }

@@ -77,6 +77,18 @@ integration('owned durable deployment admission and claims', () => {
     expect((await getOwnedDeployment(db, userId, input.projectId, admitted.deploymentId))?.status).toBe('failed')
     expect((await admitDeployment(db, { ...input, idempotencyKey: crypto.randomUUID() })).replayed).toBe(false)
   })
+  test('organization correction preserves history and rejects acknowledged resources', async () => {
+    const input = await fixture(); const admitted = await admitDeployment(db, input)
+    await db.update(schema.deployments).set({ status: 'interrupted', errorCode: 'SOURCE_SYNC_FAILED', mutationIntent: { kind: 'create_repository', operationId: crypto.randomUUID() }, updatedAt: new Date(Date.now() - 70_000) }).where(eq(schema.deployments.id, admitted.deploymentId))
+    const original = await loadInterruptedDeployment(db, admitted.deploymentId, true)
+    await expect(finishInterruptedReconciliation(db, original, { repositoryId: 'unexpected', applicationId: null, jobId: null, replacementOrganization: 'new-apps' })).rejects.toThrow('untouched')
+    await finishInterruptedReconciliation(db, original, { repositoryId: null, applicationId: null, jobId: null, replacementOrganization: 'new-apps' })
+    const [resource] = await db.select().from(schema.deploymentResources).where(eq(schema.deploymentResources.projectId, input.projectId))
+    expect(resource?.repositoryOwner).toBe('new-apps')
+    expect((await getOwnedDeployment(db, userId, input.projectId, admitted.deploymentId))?.status).toBe('failed')
+    await expect(admitDeployment(db, { ...input, idempotencyKey: crypto.randomUUID() })).rejects.toThrow('target differs')
+    expect((await admitDeployment(db, { ...input, target: { ...target, repositoryOwner: 'new-apps' }, idempotencyKey: crypto.randomUUID() })).replayed).toBe(false)
+  })
   test('image executor persists artifact/job evidence and publishes only the confirmed runtime', async () => {
     const input = await fixture()
     const imageTarget = { ...target, registryOrigin: 'http://127.0.0.1:5000', registryNamespace: 'wrenly' }

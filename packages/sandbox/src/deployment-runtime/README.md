@@ -16,7 +16,10 @@ root-owned socket directory. The ingress can connect to the socket through a
 read-only volume mount; it receives no database credentials or Docker socket.
 
 `application.ts` is the trusted Production guardian. It accepts a bounded stdin
-message, starts generated code as UID1000 and passes the runtime role only in that
+frame with an explicit byte length, so Compose does not need to close stdin.
+The host keeps its attach channel open until readiness is acknowledged. Protocol 2
+requires a freshly prepared immutable image; older images remain inspectable for
+recovery but cannot receive new startup settings. The guardian starts generated code as UID1000 and passes the runtime role only in that
 child’s process environment. It never stores a password in Docker metadata or a
 host file. A bare container restart fails closed; the publishing lifecycle must
 verify the saved deployment before delivering settings again. The guardian does

@@ -230,3 +230,50 @@ alone does not establish that result.
 
 These commands cover publishing recovery in the experimental Production path.
 They do not resolve an interrupted database backup/migration or a maintenance attempt.
+
+## Correct an organization before the first publication
+
+If an initial publication used the wrong Gitea organization, changing `.env` alone
+will not move its saved destination. When no repository or application was created,
+an instance owner can explicitly reconcile that first attempt:
+
+```bash
+bun run reconcile-deployment DEPLOYMENT_UUID --confirm-remote-settled --replace-uncreated-organization CORRECT_ORGANIZATION
+```
+
+Set `WRENLY_GIT_ORG` and its token in the root `.env` first. This exceptional command
+requires Gitea administrator visibility to distinguish an absent repository from one
+hidden by permissions. It refuses existing resources or uncertain effects, preserves
+application data and publication history, and never starts a publication. Restart your
+instance to load the new configuration, reload the workspace, then click Publish.
+
+## Replace a publication that never became ready
+
+If the saved application image cannot start, continuing the same publication cannot
+repair that immutable image. Retirement stops the exact original service and broker,
+then checks that the application's database role has no remaining sessions. It keeps
+the database, socket storage, source and original failed operation history.
+
+First restore access to the original host and Coolify instance and install the updated
+fixed host helper. Use a new request UUID once, and retain it for inspection:
+
+```bash
+bun run retire-failed-production-publication DEPLOYMENT_UUID --confirm-retire-never-ready-publication REQUEST_UUID
+```
+
+This refuses an application that is running or has already reached readiness. If a
+reply is lost, inspect the same saved request instead of sending Stop again:
+
+```bash
+bun run retire-failed-production-publication DEPLOYMENT_UUID --confirm-retire-never-ready-publication REQUEST_UUID --inspect-pending
+```
+
+Coolify may remove service containers when stopping a service. Wrenly verifies their
+absence using successful Docker inventories of the original IDs and service labels;
+a failed lookup never counts as proof. Remaining containers must pass the normal
+identity and isolation checks. Database storage is preserved.
+
+After all retirement checks complete, the original publication remains recorded as
+failed. Reload the workspace and explicitly choose **Publish this revision** to make
+a new publication using a corrected trusted runtime. Retirement never publishes or
+reruns migrations automatically.

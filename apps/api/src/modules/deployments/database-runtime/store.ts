@@ -10,6 +10,10 @@ import {
   type db,
 } from "@wrenly/db";
 import {
+  MAX_ABSENT_SERVICE_RECOVERIES,
+  MAX_STARTUP_RECOVERIES,
+  APPLICATION_START_INDEX,
+  SERVICE_CREATION_INDEX,
   ProductionPublishingBinding,
   validateProductionPublishingJournal,
   beginProductionPublishingEffect,
@@ -39,7 +43,9 @@ export async function lockProductionPublishingRuntime(
 }> {
   z.uuid().parse(claim.deploymentId);
   z.uuid().parse(claim.token);
-  await lockDatabaseQueues(tx);
+  // Background execution must survive scheduler polls; lease and authority are
+  // checked again after acquiring the ordered queue locks.
+  await lockDatabaseQueues(tx, { wait: true });
   const [saved] = await tx
     .select()
     .from(deployments)
@@ -165,10 +171,12 @@ export async function loadProductionPublishingRuntime(
     );
   } catch (error) {
     if (error instanceof DeploymentStoreError) throw error;
-    throw new DeploymentStoreError(
+    const failure = new DeploymentStoreError(
       409,
       "Production publishing runtime could not be verified.",
     );
+    failure.cause = error;
+    throw failure;
   }
 }
 /** Saves exactly one pending effect. An unresolved remote result can never be overwritten by an ordinary retry. */
@@ -265,11 +273,13 @@ export async function acknowledgeProductionRuntimeEffect(
 async function claimInterruptedProductionInspection(
   database: typeof db,
   deploymentId: string,
-  scope: "route" | "setup" | "continue",
+  scope: "route" | "setup" | "continue" | "retirement",
 ): Promise<DeploymentClaim> {
   z.uuid().parse(deploymentId);
   return database.transaction(async (tx) => {
-    await lockDatabaseQueues(tx);
+    // Background execution must survive scheduler polls; lease and authority are
+    // checked again after acquiring the ordered queue locks.
+    await lockDatabaseQueues(tx, { wait: true });
     const [candidate] = await tx
       .select()
       .from(deployments)
@@ -315,10 +325,23 @@ async function claimInterruptedProductionInspection(
         !journal.pending);
     const setup =
       journal.pending && SETUP_RECOVERY_STEPS.includes(journal.pending.step);
+    const retirement =
+      (journal.completed.length === APPLICATION_START_INDEX &&
+        journal.pending?.step === "application-start") ||
+      (journal.completed.length === FINAL_ROUTE_INDEX &&
+        journal.pending?.step === "route-verify");
     const continuation =
       !journal.pending &&
       journal.completed.length < PRODUCTION_PUBLISHING_STEPS.length;
-    if (scope === "route" ? !route : scope === "setup" ? !setup : !continuation)
+    const allowed =
+      scope === "route"
+        ? route
+        : scope === "setup"
+          ? setup
+          : scope === "retirement"
+            ? retirement
+            : continuation;
+    if (!allowed)
       throw new DeploymentStoreError(
         409,
         scope === "route"
@@ -409,6 +432,17 @@ export async function claimInterruptedProductionSetup(
 ): Promise<DeploymentClaim> {
   return claimInterruptedProductionInspection(database, deploymentId, "setup");
 }
+/** Retirement inspection permits only never-ready startup or never-confirmed route-verify publications. */
+export async function claimInterruptedProductionRetirement(
+  database: typeof db,
+  deploymentId: string,
+): Promise<DeploymentClaim> {
+  return claimInterruptedProductionInspection(
+    database,
+    deploymentId,
+    "retirement",
+  );
+}
 /** Record independently inspected proof for exactly the original setup intent; later work remains interrupted. */
 export async function acknowledgeRecoveredProductionSetup(
   database: typeof db,
@@ -451,4 +485,110 @@ export async function claimInterruptedProductionContinuation(
     deploymentId,
     "continue",
   );
+}
+
+/** Release only an independently proved absent creation; retain its intent as audit history. */
+export async function releaseAbsentProductionService(
+  database: typeof db,
+  claim: DeploymentClaim,
+  expectedEffectId: string,
+  previousProjectUuid: string,
+  projectUuid: string,
+): Promise<void> {
+  await database.transaction(async (tx) => {
+    const { binding, journal } = await lockProductionPublishingRuntime(
+      tx,
+      claim,
+    );
+    if (
+      journal.pending?.step !== "service-create" ||
+      journal.pending.id !== expectedEffectId ||
+      journal.completed.length !== SERVICE_CREATION_INDEX ||
+      (journal.absentServiceRecoveries?.length ?? 0) >=
+        MAX_ABSENT_SERVICE_RECOVERIES
+    )
+      throw new DeploymentStoreError(409, "Absent service intent changed.");
+    const [resources] = await tx
+      .select()
+      .from(deploymentResources)
+      .where(eq(deploymentResources.projectId, binding.projectId))
+      .for("update");
+    if (
+      resources?.coolifyProjectUuid !== previousProjectUuid ||
+      resources.coolifyApplicationUuid
+    )
+      throw new DeploymentStoreError(409, "Saved service placement changed.");
+    const next = validateProductionPublishingJournal(binding, {
+      ...journal,
+      pending: null,
+      absentServiceRecoveries: [
+        ...(journal.absentServiceRecoveries ?? []),
+        {
+          effect: journal.pending,
+          recoveredAt: new Date().toISOString(),
+          previousProjectUuid,
+          projectUuid,
+        },
+      ],
+    });
+    await tx
+      .update(deploymentResources)
+      .set({ coolifyProjectUuid: projectUuid, updatedAt: new Date() })
+      .where(eq(deploymentResources.projectId, binding.projectId));
+    await tx
+      .update(deployments)
+      .set({ productionRuntimeJournal: next, updatedAt: new Date() })
+      .where(eq(deployments.id, claim.deploymentId));
+  });
+}
+
+/** Preserve the uncertain handoff before a separately confirmed attempt on the exact inspected container. */
+export async function releaseStoppedProductionStartup(
+  database: typeof db,
+  claim: DeploymentClaim,
+  expectedEffectId: string,
+  containerId: string,
+  imageId: string,
+): Promise<void> {
+  z.string()
+    .regex(/^[a-f0-9]{64}$/)
+    .parse(containerId);
+  z.string()
+    .regex(/^sha256:[a-f0-9]{64}$/)
+    .parse(imageId);
+  await database.transaction(async (tx) => {
+    const { binding, journal } = await lockProductionPublishingRuntime(
+      tx,
+      claim,
+    );
+    if (
+      journal.pending?.step !== "application-start" ||
+      journal.pending.id !== expectedEffectId ||
+      journal.completed.length !== APPLICATION_START_INDEX ||
+      journal.completed[4]?.fact.step !== "service-create" ||
+      journal.completed[4].fact.appImageId !== imageId ||
+      (journal.startupRecoveries?.length ?? 0) >= MAX_STARTUP_RECOVERIES
+    )
+      throw new DeploymentStoreError(
+        409,
+        "Application startup recovery intent changed.",
+      );
+    const next = validateProductionPublishingJournal(binding, {
+      ...journal,
+      pending: null,
+      startupRecoveries: [
+        ...(journal.startupRecoveries ?? []),
+        {
+          effect: journal.pending,
+          recoveredAt: new Date().toISOString(),
+          containerId,
+          imageId,
+        },
+      ],
+    });
+    await tx
+      .update(deployments)
+      .set({ productionRuntimeJournal: next, updatedAt: new Date() })
+      .where(eq(deployments.id, claim.deploymentId));
+  });
 }

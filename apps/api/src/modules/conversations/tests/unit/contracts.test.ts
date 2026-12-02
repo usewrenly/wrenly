@@ -158,3 +158,27 @@ test("database proposals are bounded requests, never model-supplied execution au
       validateConversationDecision({ ...proposal, ...injected }, "auto"),
     ).toThrow();
 });
+
+test("retryTurnId identifies a previous turn and cannot be combined with new attachmentIds", () => {
+  const retryTurnId = crypto.randomUUID();
+  const parsed = ConversationRequestSchema.parse({
+    message: "Retry this prompt",
+    retryTurnId,
+  });
+  expect(parsed.retryTurnId).toBe(retryTurnId);
+
+  expect(
+    ConversationRequestSchema.safeParse({
+      message: "Retry this prompt",
+      retryTurnId,
+      attachmentIds: [crypto.randomUUID()],
+    }).success,
+  ).toBe(false);
+
+  expect(
+    ConversationRequestSchema.safeParse({
+      message: "Retry this prompt",
+      retryTurnId: "not-a-uuid",
+    }).success,
+  ).toBe(false);
+});

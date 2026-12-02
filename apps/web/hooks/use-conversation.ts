@@ -43,10 +43,28 @@ export function useConversation(projectId: string): ConversationState & {
       const turnId = await submitConversationTurn(projectId, saved.request, saved.key, apiFetch, controller.signal)
       if (current.current !== controller || controller.signal.aborted) return false
       sessionStorage.removeItem(storageKey); pending.current = null
-      setState(previous => ({ ...previous, error: null, unknown: false, latest: { id: turnId, status: 'queued',
-        mode: saved.request.mode, baseBuildId: saved.request.baseBuildId, buildId: null, errorMessage: null,
-        model: saved.request.model ?? '', provider: saved.request.provider ?? '',
-        ...(saved.request.database ? { database: saved.request.database } : {}) } }))
+      setState(previous => {
+        const retriedAttachments = saved.request.retryTurnId
+          ? previous.turns.find(t => t.id === saved.request.retryTurnId)?.attachments
+          : undefined
+        return {
+          ...previous,
+          error: null,
+          unknown: false,
+          latest: {
+            id: turnId,
+            status: 'queued',
+            mode: saved.request.mode,
+            baseBuildId: saved.request.baseBuildId,
+            buildId: null,
+            errorMessage: null,
+            model: saved.request.model ?? '',
+            provider: saved.request.provider ?? '',
+            ...(saved.request.database ? { database: saved.request.database } : {}),
+            ...(retriedAttachments?.length ? { attachments: retriedAttachments } : {}),
+          },
+        }
+      })
       reconnect()
       return true
     } catch (error) {
@@ -136,7 +154,15 @@ export function useConversation(projectId: string): ConversationState & {
   const retry = useCallback(async (turn: ConversationTurn): Promise<boolean> => {
     const message = stateRef.current.messages.find(value => value.turnId === turn.id && value.role === 'user')
     if (!message || turn.buildId) return false
-    return submit({ message: message.content, mode: turn.mode, baseBuildId: turn.baseBuildId, model: turn.model, provider: turn.provider, ...(turn.database ? { database: turn.database } : {}) })
+    return submit({
+      message: message.content,
+      mode: turn.mode,
+      baseBuildId: turn.baseBuildId,
+      retryTurnId: turn.id,
+      ...(turn.model ? { model: turn.model } : {}),
+      ...(turn.provider ? { provider: turn.provider } : {}),
+      ...(turn.database ? { database: turn.database } : {}),
+    })
   }, [submit])
   const cancel = useCallback(async (): Promise<void> => {
     const controller = current.current; const turn = stateRef.current.latest

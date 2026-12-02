@@ -3,9 +3,11 @@ import { z } from "zod";
 import { createHash } from "node:crypto";
 import {
   createDatabaseRuntimeComposition,
+  resolveDatabaseRuntimeComposition,
   discoverDatabaseRuntimeService,
   type DatabaseRuntimePlacement,
   verifyDatabaseRuntimeService,
+  readDatabaseRuntimeServiceRoute,
   type DeploymentProviderClient,
 } from "@wrenly/deploy";
 import {
@@ -97,7 +99,8 @@ export async function inspectProductionStartEffect(
   if (effect.step === "service-create") {
     if (runtime.placement.serverUuid !== b.serverId)
       throw new Error("Saved server placement changed.");
-    const composition = {
+    let composition = {
+      version: 2 as 1 | 2,
       deploymentId: b.deploymentId,
       projectId: b.projectId,
       resourceId: b.resourceId,
@@ -105,14 +108,17 @@ export async function inspectProductionStartEffect(
       ingressImage: runtime.images.ingressImage,
       framework: runtime.images.framework,
     };
-    const document = createDatabaseRuntimeComposition(composition).document;
     await input.assertHeld();
-    const serviceId = await discoverDatabaseRuntimeService(
-      runtime.client,
-      composition,
-      runtime.placement,
-      signal,
-    );
+    let serviceId: string | null;
+    try {
+      serviceId = await discoverDatabaseRuntimeService(runtime.client, composition, runtime.placement, signal);
+    } catch {
+      // Both checks are read-only and verify placement and the complete document.
+      // Older pending creations have no receipt from which to recover a version.
+      composition = { ...composition, version: 1 };
+      serviceId = await discoverDatabaseRuntimeService(runtime.client, composition, runtime.placement, signal);
+    }
+    const document = createDatabaseRuntimeComposition(composition).document;
     await input.assertHeld();
     signal.throwIfAborted();
     if (!serviceId)
@@ -147,14 +153,14 @@ export async function inspectProductionStartEffect(
     service.ingressRegistryDigest !== runtime.images.ingressImage.split("@")[1]
   )
     throw new Error("Original service images changed.");
-  const composition = {
+  const composition = resolveDatabaseRuntimeComposition({
     deploymentId: b.deploymentId,
     projectId: b.projectId,
     resourceId: b.resourceId,
     appImage: runtime.images.appImage,
     ingressImage: runtime.images.ingressImage,
     framework: runtime.images.framework,
-  };
+  }, service.compositionSha256);
   if (
     createHash("sha256")
       .update(createDatabaseRuntimeComposition(composition).document)
@@ -188,13 +194,42 @@ export async function inspectProductionStartEffect(
     )
       throw new Error("Original runtime is not running with verified policy.");
   };
-  valid(app, runtime.images.appImageId);
+  // An owner-reviewed stopped handoff permits a new attempt, never a successful
+  // acknowledgement of the old application-start. Its service and sockets still
+  // undergo the same independent checks before continuation.
+  const stoppedRecovery =
+    effect.step === "service-start" &&
+    !app.running &&
+    journal.startupRecoveries?.some(
+      (recovery) =>
+        recovery.containerId === app.containerId &&
+        recovery.imageId === app.imageId,
+    );
+  if (!stoppedRecovery) valid(app, runtime.images.appImageId);
+  else if (
+    app.nonce !== effect.id ||
+    app.dockerId !== b.dockerId ||
+    app.imageId !== runtime.images.appImageId
+  )
+    throw new Error("Stopped application identity changed.");
   if (effect.step === "service-start") {
+    const expectedRoute =
+      composition.version === 2
+        ? await readDatabaseRuntimeServiceRoute(
+            runtime.client,
+            service.serviceId,
+            composition,
+            signal,
+          )
+        : null;
+    await input.assertHeld();
+    signal.throwIfAborted();
     const ingress = ProductionRuntimeApplicationReply.parse(
       await send({
         ...base,
         action: "find-runtime-ingress",
         imageId: runtime.ingressImageId,
+        ...(expectedRoute ? { expectedRoute } : {}),
       }),
     );
     valid(ingress, runtime.ingressImageId);

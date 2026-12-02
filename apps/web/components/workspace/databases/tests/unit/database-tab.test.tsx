@@ -9,6 +9,6 @@ test("Database navigation requires its explicitly installed pane", () => {
   expect(inactive).not.toContain(`${props.projectId}-artifact-database`);
   const active = renderToStaticMarkup(<ArtifactPane {...props} tab="database" databasePane={<p>Confirmed resource surface</p>} />);
   expect(active).toContain(`${props.projectId}-artifact-database`);
-  expect(active).toContain('Experimental');
+  expect(active).not.toContain('Experimental');
   expect(active).toContain('Confirmed resource surface');
 });

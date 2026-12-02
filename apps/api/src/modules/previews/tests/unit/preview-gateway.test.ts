@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
-import { createPreviewGateway } from "../../gateway/preview-gateway";
+import {
+  createPreviewGateway,
+  partitionPreviewAppSetCookie,
+} from "../../gateway/preview-gateway";
 const ID = "101e4567-e89b-12d3-a456-426614174007";
 const ORIGIN = `http://${ID}.wrenly-preview.localhost:3003`;
 function fixture(): {
@@ -136,3 +139,85 @@ test("bootstrap deadline never consumes a grant from an unfinished request", asy
   expect(response.status).toBe(408);
   expect(f.consumed()).toBe(0);
 }, 8000);
+
+test("gateway partitions multiple upstream Set-Cookie headers for localhost and https previews while stripping Domain=", async () => {
+  expect(
+    partitionPreviewAppSetCookie(
+      "app_session=abc; Path=/; Domain=evil.localhost; HttpOnly; Secure; SameSite=Strict",
+      true,
+    ),
+  ).toBe(
+    "app_session=abc; Path=/; HttpOnly; Secure; SameSite=None; Partitioned",
+  );
+  expect(
+    partitionPreviewAppSetCookie(
+      "app_session=abc; Path=/; Domain=evil.test; HttpOnly; SameSite=Lax",
+      false,
+    ),
+  ).toBe("app_session=abc; Path=/; HttpOnly; SameSite=Lax");
+
+  for (const baseUrl of [
+    "http://wrenly-preview.localhost:3003",
+    "https://preview.example.com",
+  ]) {
+    const requestOrigin = `http${baseUrl.startsWith("https") ? "s" : ""}://${ID}.${new URL(baseUrl).host}`;
+    const handler = createPreviewGateway({
+      baseUrl,
+      controlOrigin: "http://localhost:3000",
+      consume: async () => null,
+      authorize: async () => "viewer",
+      touch: async () => true,
+      runtime: () => ({
+        ingressUrl: "http://127.0.0.1:39999",
+        capability: "c".repeat(64),
+      }),
+      fetch: Object.assign(
+        async () => {
+          const headers = new Headers();
+          headers.append("set-cookie", "XSRF-TOKEN=csrf1; Path=/; SameSite=lax");
+          headers.append(
+            "set-cookie",
+            "app_session=sess1; Path=/; Domain=example.com; Max-Age=7200; HttpOnly; SameSite=lax",
+          );
+          return new Response("ok", { headers });
+        },
+        { preconnect: fetch.preconnect },
+      ),
+    });
+    const response = await handler(new Request(`${requestOrigin}/login`));
+    expect(response.status).toBe(200);
+    expect(response.headers.getSetCookie()).toEqual([
+      "XSRF-TOKEN=csrf1; Path=/; Secure; SameSite=None; Partitioned",
+      "app_session=sess1; Path=/; Max-Age=7200; HttpOnly; Secure; SameSite=None; Partitioned",
+    ]);
+  }
+
+  const plainHttpHandler = createPreviewGateway({
+    baseUrl: "http://preview.example.com:3003",
+    controlOrigin: "http://localhost:3000",
+    consume: async () => null,
+    authorize: async () => "viewer",
+    touch: async () => true,
+    runtime: () => ({
+      ingressUrl: "http://127.0.0.1:39999",
+      capability: "c".repeat(64),
+    }),
+    fetch: Object.assign(
+      async () => {
+        const headers = new Headers();
+        headers.append(
+          "set-cookie",
+          "app_session=sess1; Path=/; Domain=preview.example.com; HttpOnly; SameSite=Lax",
+        );
+        return new Response("ok", { headers });
+      },
+      { preconnect: fetch.preconnect },
+    ),
+  });
+  const plainResponse = await plainHttpHandler(
+    new Request(`http://${ID}.preview.example.com:3003/login`),
+  );
+  expect(plainResponse.headers.getSetCookie()).toEqual([
+    "app_session=sess1; Path=/; HttpOnly; SameSite=Lax",
+  ]);
+});

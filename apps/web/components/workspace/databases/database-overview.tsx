@@ -128,8 +128,7 @@ function DatabaseOverviewContent({
         <div>
           <p className="home-eyebrow">Project resources</p>
           <h1>
-            Database{" "}
-            <span className="database-experimental-badge">Experimental</span>
+            Database
           </h1>
           <p>
             {status.capabilities.productionManagement

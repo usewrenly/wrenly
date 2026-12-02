@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createHash } from "node:crypto";
 import {
   createDatabaseRuntimeComposition,
+  resolveDatabaseRuntimeComposition,
   readDatabaseRuntimeServiceRoute,
   type DeploymentProviderClient,
 } from "@wrenly/deploy";
@@ -62,14 +63,14 @@ async function verifyRuntimeRoute(
   )
     throw new Error("Production route intent or images changed.");
   const ingressImageId = ImageId.parse(input.ingressImageId);
-  const composition = {
+  const composition = resolveDatabaseRuntimeComposition({
     deploymentId: binding.deploymentId,
     projectId: binding.projectId,
     resourceId: binding.resourceId,
     appImage: images.appImage,
     ingressImage: images.ingressImage,
     framework: images.framework,
-  };
+  }, service.compositionSha256);
   // Reconstructing also validates both digest references before any remote request.
   if (
     createHash("sha256")
@@ -96,6 +97,7 @@ async function verifyRuntimeRoute(
       signal,
     });
   };
+  let stage = "service configuration";
   try {
     await input.assertHeld();
     const url = await readDatabaseRuntimeServiceRoute(
@@ -105,6 +107,7 @@ async function verifyRuntimeRoute(
       signal,
     );
     if (!url) return null;
+    stage = "database relay inspection";
     const brokerProof = ProductionRuntimeBrokerInspectionReply.parse(
       await send({
         ...base,
@@ -124,6 +127,7 @@ async function verifyRuntimeRoute(
       brokerProof.volumeName !== broker.volumeName
     )
       throw new Error("Broker route proof changed.");
+    stage = "application inspection";
     const appProof = ProductionRuntimeApplicationReply.parse(
       await send({
         ...base,
@@ -132,10 +136,12 @@ async function verifyRuntimeRoute(
         imageId: app.imageId,
       }),
     );
+    stage = "HTTP relay inspection";
     const ingressProof = ProductionRuntimeApplicationReply.parse(
       await send({
         ...base,
         action: "find-runtime-ingress",
+        expectedRoute: url,
         imageId: ingressImageId,
       }),
     );
@@ -156,6 +162,7 @@ async function verifyRuntimeRoute(
       !ingressProof.running
     )
       return null;
+    stage = "HTTP readiness";
     if (
       !(await (input.ready ?? verifyDeploymentReadiness)(
         url,
@@ -169,7 +176,7 @@ async function verifyRuntimeRoute(
     return { step: "route-verify", url, sourceSha256: binding.sourceSha256 };
   } catch {
     throw new Error(
-      "Production route could not be confirmed. Its saved publishing intent is preserved.",
+      `Production route could not be confirmed during ${stage}. Its saved publishing intent is preserved.`,
     );
   }
 }

@@ -61,6 +61,7 @@ async function readKey(path: string): Promise<Buffer> {
 export async function loadDatabaseKey(
   dataDirectory: string,
   encryptedCredentialsExist: boolean,
+  backupDirectory = join(resolve(dataDirectory), "..", "database-backups"),
 ): Promise<Buffer> {
   let temporary: string | undefined;
   try {
@@ -109,7 +110,6 @@ export async function loadDatabaseKey(
     // Orphaned encrypted backups still require the original key even if control
     // metadata was restored incompletely. Never mint a replacement over archives.
     try {
-      const backupDirectory = join(directory, "..", "database-backups");
       const info = await lstat(backupDirectory);
       if (!info.isDirectory() || info.isSymbolicLink())
         throw new DatabaseKeyError(

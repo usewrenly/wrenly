@@ -33,10 +33,12 @@ Django are planned; their folders are not implemented support.
 
 Accounts, private invitations, project Viewer/Editor roles, saved conversations/revisions,
 source downloads, drafts, reversible archive, model configuration and versioned Skills
-are connected. Development app databases are **Experimental**, require explicit setup
-and remain off by default. Production database provisioning and database-backed publishing
-are unavailable. External MCP connectors such as Figma, alternative Git hosts/deployers,
-a packaged installer and a hosted Wrenly service are separate roadmap work.
+are connected. Generated apps can use separate Development and Production PostgreSQL
+databases after the instance owner enables and verifies the required infrastructure.
+Conversation cards coordinate approved setup, backup, rehearsal and migration steps.
+The guided CLI installs a local instance; Production infrastructure is a separate
+one-time setup. External MCP connectors such as Figma, alternative Git hosts/deployers
+and a hosted Wrenly service remain separate roadmap work.
 
 GitHub source connections support browser App setup, personal repository import and
 owner-reviewed pushes to new branches. They are separate from app publishing and
@@ -156,12 +158,18 @@ or every deployer is already selectable. Generic source snapshot work and provid
 APIs have different responsibilities; their package README explains the boundary.
 
 An app database is separate from Wrenly's control PostgreSQL cluster. The owner explicitly
-creates/selects Development; the model writes application connection code and migrations.
+approves Development setup in the conversation or selects an existing resource; the
+model writes application connection code and migrations.
 Disposable validation does not mutate saved Development data. Persistent changes require
 reviewed source/migrations, a verified backup and explicit confirmation. Generated runtimes
 receive scoped Unix sockets rather than unrestricted IP access or control credentials.
 Confirmed compiler failure plus verified cleanup may return to repair; unknown effects
-still require recovery. Production databases remain unavailable.
+still require recovery. Production uses a dedicated private TLS PostgreSQL server,
+project-specific databases and restricted roles. Publishing runs the validated image
+with a scoped database connection and a separate HTTP relay. A running container is
+not publication success: the served URL and revision marker must also be verified.
+Coolify ingress domain configuration is currently a separate setup step; automatic
+domain assignment for new database-backed publications is not implemented.
 
 ## Conventions and why they exist
 

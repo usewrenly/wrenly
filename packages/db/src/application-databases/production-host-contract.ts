@@ -242,6 +242,10 @@ export const ProductionRuntimeApplicationDiscovery =
 export const ProductionRuntimeIngressDiscovery =
   ProductionRuntimeApplicationDiscovery.extend({
     action: z.literal("find-runtime-ingress"),
+    expectedRoute: z.string().max(2048).url().refine(value => {
+      const url = new URL(value);
+      return ["http:", "https:"].includes(url.protocol) && !url.username && !url.password && url.pathname === "/" && !url.search && !url.hash;
+    }).optional(),
   });
 /** Maintenance restarts only the exact preserved broker; it never creates a replacement. */
 export const ProductionRuntimeBrokerRestart =
@@ -270,7 +274,26 @@ export const ProductionRuntimeBrokerStop =
   ProductionRuntimeBrokerInspection.extend({
     action: z.literal("stop-runtime-broker"),
   });
+/** Read-only absence proof binds to the original durable retirement identities. */
+export const ProductionRuntimeServiceAbsence =
+  ProductionRuntimeVolumeRequest.extend({
+    action: z.literal("inspect-retirement-service-absence"),
+    applicationId: z.string().regex(/^[a-f0-9]{64}$/),
+    ingressId: z.string().regex(/^[a-f0-9]{64}$/),
+    serviceId: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/),
+  });
+export const ProductionRuntimeServiceAbsenceReply = z
+  .object({
+    version: z.literal(1),
+    nonce: z.uuid(),
+    dockerId: ProductionRuntimeHostIdentity.shape.dockerId,
+    applicationId: ProductionRuntimeServiceAbsence.shape.applicationId,
+    ingressId: ProductionRuntimeServiceAbsence.shape.ingressId,
+    absent: z.boolean(),
+  })
+  .strict();
 export const ProductionRuntimeHostRequest = z.union([
+  ProductionRuntimeServiceAbsence,
   ProductionRuntimeApplicationStop,
   ProductionRuntimeBrokerStop,
   ProductionRuntimeBrokerDiscovery,

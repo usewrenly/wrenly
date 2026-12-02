@@ -46,15 +46,32 @@ export function reviewSourceChanges(
   }
   return changes;
 }
-/** Limit new branches to a project-specific namespace; never accept a default-branch target. */
+/** Enforce safe new-branch names and never allow overwriting primary default refs. */
 export function assertNewSourceBranch(branch: string): void {
   if (
+    !branch ||
     branch.length > 120 ||
-    !/^wrenly\/[a-zA-Z0-9][a-zA-Z0-9/_-]*$/.test(branch) ||
+    /^(?:main|master|head)$/i.test(branch) ||
+    branch.startsWith("refs/") ||
+    !/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(branch) ||
+    branch.includes("..") ||
+    branch.includes("//") ||
+    branch.includes("@{") ||
     branch.endsWith("/") ||
-    branch.includes("//")
-  )
+    branch.endsWith(".") ||
+    branch.endsWith(".lock") ||
+    branch
+      .split("/")
+      .some(
+        (segment) =>
+          !segment ||
+          segment.startsWith(".") ||
+          segment.endsWith(".") ||
+          segment.endsWith(".lock"),
+      )
+  ) {
     throw new Error(
-      "Choose a new branch under wrenly/, using letters, numbers, slashes, hyphens or underscores.",
+      "Choose a valid new branch name (not main or master), using letters, numbers, slashes, dots, hyphens or underscores.",
     );
+  }
 }

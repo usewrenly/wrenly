@@ -11,8 +11,8 @@ separate from signing in to Wrenly and from publishing through Gitea and Coolify
 | Start here | What Wrenly does |
 | --- | --- |
 | An app already on GitHub | Import a reviewed commit into a new private Wrenly project |
-| An app you built in Wrenly | Link an existing GitHub repository, review the differences and push a new branch |
-| No GitHub repository yet | Create and initialize one on GitHub first; Wrenly does not create repositories yet |
+| An app you built in Wrenly | Link any initialized GitHub repository, compare your revision and push a new branch |
+| No GitHub repository yet | Create a repository initialized with a README on GitHub first (in-app repo creation is planned) |
 
 Connecting GitHub does not deploy an app or continuously synchronize files. You
 choose when to import or push, and review the source before either action.
@@ -112,34 +112,38 @@ to compare your selected revision against. It does **not** import that repositor
 over your current app.
 
 Open a finished revision in the workspace and select **GitHub source**, next to
-Download source. Choose **Load repositories**, select a repository and review its
-baseline branch or commit. Confirm **Connect repository**.
+Download source. Wrenly loads your accessible repositories and automatically lists the
+selected repository’s branches, defaulting to its configured default branch. Choose
+any branch (or paste a full commit SHA) in the searchable baseline picker, then review
+and confirm **Connect repository**.
+
+Linking a Wrenly-built project accepts **any initialized repository** (including a fresh
+repository with only a `README.md`), without running framework or version checks against the
+target repository. A completely empty 0-commit repository still needs an initial commit (for
+example, GitHub’s **Add a README file** option when creating the repository).
 
 This saves the remote comparison baseline. It does not replace the Wrenly project's
 files, run a build or push anything. Imported projects already have this baseline.
 The project owner must use their own GitHub connection; collaborators cannot borrow it.
-
-An empty GitHub repository has no commit to use as a baseline. The current linking
-flow requires a supported application with a commit already present. Creating
-a repository, initializing an empty repository and a first export into an empty
-repository are **not supported yet**. Do not create a placeholder repository expecting
-Wrenly to initialize it automatically. Repository replacement and applications that depend on sibling workspace packages
+Creating a new GitHub repository directly inside Wrenly and fast-forward updates to
+existing branches are planned; repository replacement and monorepo sibling-package imports
 are not supported yet.
 
 ## Review and push a revision
 
 1. Select the finished local revision you want to export.
-2. Open **GitHub source** and choose a new branch under `wrenly/`, for example
-   `wrenly/booking-calendar`.
+2. Open **GitHub source** and use the searchable **Target branch** field to see existing
+   branches and enter a new branch name (for example `dev-01` or `wrenly/booking-calendar`).
+   You can also queue a new push branch name directly while selecting your baseline.
 3. Select **Review selected revision**. Inspect additions, removals and before/after
    contents. If there are no changes from the baseline, nothing needs pushing.
 4. Confirm **Push to new branch**. The server saves the request before contacting GitHub.
 5. Watch **Recent source pushes**, then use **Open pushed revision** when it succeeds.
 
 The new branch starts from the reviewed baseline commit. Remote files outside the
-managed source set are preserved. Existing branches, including the default branch,
-are never overwritten or force-pushed. Changes under `.github/workflows` are refused;
-the App does not request Actions/workflow permissions.
+managed source set are preserved. Existing branches—including the repository’s default
+branch (`main`, `master`, or custom)—are never overwritten or force-pushed. Changes
+under `.github/workflows` are refused; the App does not request Actions/workflow permissions.
 
 The comparison baseline stays pinned. Later pushes use another new branch. Pull
 requests, merging and continuous synchronization remain GitHub-side actions; Wrenly
@@ -221,8 +225,8 @@ specific message and API diagnostic category when reporting an import problem.
    download the source and compare the asset with the GitHub version.
 3. Ask for one heading change. Verify that the logo, dependency version and lockfile
    remain unchanged in the new revision.
-4. Review a push to a new `wrenly/` branch. Confirm the intended text change on GitHub,
-   unchanged assets and an untouched default branch.
+4. Review a push to a new branch (such as `dev-01` or a `wrenly/...` branch). Confirm the
+   intended text change on GitHub, unchanged assets and an untouched default branch.
 5. For a nested standalone app, repeat with **Application directory → apps/web**.
    Its pushed paths must stay under `apps/web`; sibling applications must not change.
 

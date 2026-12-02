@@ -6,11 +6,13 @@ import { isSkillUsage, type SkillUsed } from "../skills/contracts";
 // Match the API history page and prompt limits without accepting unbounded stored input.
 const MAX_HISTORY_PAGE_ITEMS = 100
 const MAX_MESSAGE_CHARACTERS = 16_000
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export type ConversationMode = 'auto' | 'ask' | 'build' | 'plan'
 export type TurnStatus = 'queued' | 'running' | 'waiting_build' | 'completed' | 'failed' | 'interrupted' | 'cancelled'
 export interface ConversationRequest {
   attachmentIds?: string[]
+  retryTurnId?: string
   database?: BuildDatabaseSelection
   message: string
   mode: ConversationMode
@@ -117,9 +119,13 @@ export function parseConversationHistory(value: unknown): ConversationHistory {
 export function parseConversationRequest(value: unknown): ConversationRequest {
   if (!object(value) || typeof value.message !== 'string' || !value.message.trim() || value.message.length > MAX_MESSAGE_CHARACTERS ||
     !['auto', 'ask', 'build', 'plan'].includes(String(value.mode)) || !nullableString(value.baseBuildId) ||
+    (value.retryTurnId !== undefined && (typeof value.retryTurnId !== 'string' || !UUID_PATTERN.test(value.retryTurnId))) ||
     (value.database !== undefined && !BuildDatabaseSelection.safeParse(value.database).success) ||
     (value.model !== undefined && typeof value.model !== 'string') || (value.provider !== undefined && typeof value.provider !== 'string'))
     throw new Error('The saved message could not be restored. Review it before sending again.')
-  return { ...(value.attachmentIds !== undefined ? { attachmentIds: parseAttachmentIds(value.attachmentIds) } : {}), ...(value.database !== undefined ? { database: BuildDatabaseSelection.parse(value.database) } : {}), message: value.message, mode: value.mode as ConversationMode, baseBuildId: value.baseBuildId,
+  const attachmentIds = value.attachmentIds !== undefined ? parseAttachmentIds(value.attachmentIds) : undefined
+  if (typeof value.retryTurnId === 'string' && attachmentIds?.length)
+    throw new Error('The saved message could not be restored. Review it before sending again.')
+  return { ...(attachmentIds !== undefined ? { attachmentIds } : {}), ...(typeof value.retryTurnId === 'string' ? { retryTurnId: value.retryTurnId } : {}), ...(value.database !== undefined ? { database: BuildDatabaseSelection.parse(value.database) } : {}), message: value.message, mode: value.mode as ConversationMode, baseBuildId: value.baseBuildId,
     ...(typeof value.model === 'string' ? { model: value.model } : {}), ...(typeof value.provider === 'string' ? { provider: value.provider } : {}) }
 }

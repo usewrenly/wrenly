@@ -230,6 +230,11 @@ export async function admitSourceImport(
         409,
         "The import review expired or is unavailable. Review the repository again.",
       );
+    if (review.repository.bindOnly === true)
+      throw new SourceConnectionError(
+        409,
+        "This review was prepared for connecting an existing project, not importing a new one.",
+      );
     validateSourceFiles(review.files, limits);
     await assertSourceImportConnection(tx, principal, review.connectionVersion);
     const [consumed] = await tx

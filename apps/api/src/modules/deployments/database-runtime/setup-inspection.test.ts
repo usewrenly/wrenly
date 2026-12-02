@@ -319,6 +319,53 @@ test("lost broker/service/app starts use only read-only proofs and never send da
         },
       }),
     ).rejects.toThrow();
+    // Only a separately reviewed stopped container can satisfy the earlier service receipt.
+    const stoppedInput = {
+      ...input,
+      journal: {
+        ...input.journal,
+        startupRecoveries: [
+          {
+            effect: {
+              ...input.effect,
+              id: crypto.randomUUID(),
+              step: "application-start" as const,
+            },
+            recoveredAt: new Date().toISOString(),
+            containerId: "a".repeat(64),
+            imageId: images.appImageId,
+          },
+        ],
+      },
+      runtime,
+      send: async (request: Parameters<typeof send>[0]) => {
+        const reply = (await send(request)) as Record<string, unknown>;
+        return ProductionRuntimeHostRequest.parse(request.request).action ===
+          "find-runtime-application"
+          ? { ...reply, running: false }
+          : reply;
+      },
+    };
+    if (index === 5) {
+      expect((await inspectProductionSetupEffect(stoppedInput))?.step).toBe(
+        "service-start",
+      );
+      await expect(
+        inspectProductionSetupEffect({
+          ...stoppedInput,
+          journal: {
+            ...stoppedInput.journal,
+            startupRecoveries: stoppedInput.journal.startupRecoveries.map(
+              (item) => ({ ...item, containerId: "b".repeat(64) }),
+            ),
+          },
+        }),
+      ).rejects.toThrow();
+    } else if (index === 6) {
+      await expect(
+        inspectProductionSetupEffect(stoppedInput),
+      ).rejects.toThrow();
+    }
     if (index === 6)
       await expect(
         inspectProductionSetupEffect({
@@ -451,4 +498,88 @@ test("continuation independently reinspects earlier receipts and stops immediate
   await expect(inspectCompletedProductionEffects(input)).rejects.toThrow(
     "unresolved original effect",
   );
+});
+
+test("v2 service-start recovery supplies verified ingress route to host inspection", async () => {
+  const input = fixture(5);
+  const images = {
+    framework: "nextjs" as const,
+    appImageId: `sha256:${"c".repeat(64)}`,
+    appImage: `registry.internal/app@sha256:${"e".repeat(64)}`,
+    ingressImage: `registry.internal/ingress@sha256:${"f".repeat(64)}`,
+  };
+  const v2Composition = createDatabaseRuntimeComposition({
+    version: 2,
+    deploymentId: input.binding.deploymentId,
+    projectId: input.binding.projectId,
+    resourceId: input.binding.resourceId,
+    ...images,
+  });
+  const v2Journal: ProductionPublishingJournal = {
+    ...input.journal,
+    completed: input.journal.completed.map((entry, index) =>
+      index === 4 && entry.fact.step === "service-create"
+        ? {
+            ...entry,
+            fact: {
+              ...entry.fact,
+              compositionSha256: createHash("sha256")
+                .update(v2Composition.document)
+                .digest("hex"),
+            },
+          }
+        : entry,
+    ),
+  };
+  const expectedRoute = "http://ingress-auto.102.70.116.119.sslip.io/";
+  let seenRoute: string | undefined;
+  const result = await inspectProductionSetupEffect({
+    ...input,
+    journal: v2Journal,
+    runtime: {
+      images,
+      placement: {
+        projectUuid: "fixture-project",
+        serverUuid: input.binding.serverId,
+        environmentName: "production",
+      },
+      brokerImageId: `sha256:${"b".repeat(64)}`,
+      ingressImageId: `sha256:${"f".repeat(64)}`,
+      upstream: { hostname: "db.internal.test", address: "10.0.0.2", port: 5432 },
+      client: {
+        request: async (method: string) => {
+          expect(method).toBe("GET");
+          return {
+            uuid: "fixture-service",
+            name: `wrenly-${input.binding.deploymentId}`,
+            docker_compose_raw: v2Composition.document,
+            connect_to_docker_network: false,
+            applications: [
+              { name: "application", fqdn: null },
+              { name: "ingress", fqdn: expectedRoute.slice(0, -1) },
+            ],
+          };
+        },
+      },
+    },
+    send: async ({ request }) => {
+      const checked = ProductionRuntimeHostRequest.parse(request);
+      if (checked.action === "find-runtime-ingress") {
+        seenRoute = checked.expectedRoute;
+      }
+      return {
+        version: 1,
+        nonce: input.effect.id,
+        dockerId: input.binding.dockerId,
+        containerId: "a".repeat(64),
+        imageId:
+          checked.action === "find-runtime-ingress"
+            ? `sha256:${"f".repeat(64)}`
+            : `sha256:${"c".repeat(64)}`,
+        running: true,
+      };
+    },
+  });
+  expect(result?.step).toBe("service-start");
+  expect(seenRoute).toBe(expectedRoute);
 });

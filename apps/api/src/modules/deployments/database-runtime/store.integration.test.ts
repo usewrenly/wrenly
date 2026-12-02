@@ -1,8 +1,13 @@
+import { retireFailedProductionPublication } from "../recovery/retire-failed-production-publication";
 import { createHash } from "node:crypto";
 import { createDatabaseRuntimeComposition } from "@wrenly/deploy";
 import { continueProductionPublication } from "../recovery/continue-production-publication";
 import { reconcileProductionSetup } from "../recovery/reconcile-production-setup";
-import { claimInterruptedProductionSetup } from "./store";
+import {
+  claimInterruptedProductionSetup,
+  releaseAbsentProductionService,
+  releaseStoppedProductionStartup,
+} from "./store";
 import { reconcileProductionRoute } from "../recovery/reconcile-production-route";
 import { parseApiEnvironment } from "../../../config/api-environment";
 import { loadProductionPublishingRuntimeSecrets } from "./secrets";
@@ -238,6 +243,47 @@ afterAll(async () => {
   await client.end({ timeout: 1 });
   if (directory) await rm(directory, { recursive: true, force: true });
 });
+check(
+  "publishing waits for a scheduler queue lock without losing its claim",
+  async () => {
+    const schedulerClient = postgres(url!, { max: 1 });
+    const scheduler = drizzle(schedulerClient, { schema });
+    await database
+      .insert(schema.conversationQueue)
+      .values({ id: 1 })
+      .onConflictDoNothing();
+    const locked = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    let settled = false;
+    const holding = scheduler.transaction(async (tx) => {
+      await tx
+        .select()
+        .from(schema.conversationQueue)
+        .where(eq(schema.conversationQueue.id, 1))
+        .for("update");
+      locked.resolve();
+      await release.promise;
+    });
+    try {
+      await locked.promise;
+      const loading = loadProductionPublishingRuntime(database, claim).finally(
+        () => {
+          settled = true;
+        },
+      );
+      // Give PostgreSQL time to reject NOWAIT; a waiting worker must remain pending.
+      await Bun.sleep(50);
+      expect(settled).toBe(false);
+      release.resolve();
+      await holding;
+      expect((await loading).binding.deploymentId).toBe(deploymentId);
+    } finally {
+      release.resolve();
+      await holding;
+      await schedulerClient.end({ timeout: 1 });
+    }
+  },
+);
 check(
   "persisted intent survives failed acknowledgements and prevents remote replay",
   async () => {
@@ -1103,6 +1149,108 @@ check(
           productionDatabaseBinding: bound,
           productionRuntimeJournal: journal,
         });
+        if (index === 6) {
+          const recovered = await claimInterruptedProductionSetup(database, id);
+          await expect(
+            releaseStoppedProductionStartup(
+              database,
+              recovered,
+              crypto.randomUUID(),
+              "a".repeat(64),
+              `sha256:${"c".repeat(64)}`,
+            ),
+          ).rejects.toThrow("intent changed");
+          await releaseStoppedProductionStartup(
+            database,
+            recovered,
+            pending.id,
+            "a".repeat(64),
+            `sha256:${"c".repeat(64)}`,
+          );
+          const [released] = await database
+            .select()
+            .from(schema.deployments)
+            .where(eq(schema.deployments.id, id));
+          expect(released!.productionRuntimeJournal!.pending).toBeNull();
+          expect(released!.productionRuntimeJournal!.completed).toEqual(
+            journal.completed,
+          );
+          expect(
+            released!.productionRuntimeJournal!.startupRecoveries![0]!.effect,
+          ).toEqual(pending);
+          await expect(
+            releaseStoppedProductionStartup(
+              database,
+              recovered,
+              pending.id,
+              "a".repeat(64),
+              `sha256:${"c".repeat(64)}`,
+            ),
+          ).rejects.toThrow("intent changed");
+          await database
+            .update(schema.deployments)
+            .set({
+              status: "interrupted",
+              claimToken: null,
+              leaseExpiresAt: null,
+              productionRuntimeJournal: journal,
+            })
+            .where(eq(schema.deployments.id, id));
+        }
+        if (index === 4) {
+          const recovered = await claimInterruptedProductionSetup(database, id);
+          await expect(
+            releaseAbsentProductionService(
+              database,
+              recovered,
+              crypto.randomUUID(),
+              placement.coolifyProjectUuid,
+              "replacement",
+            ),
+          ).rejects.toThrow("intent changed");
+          await releaseAbsentProductionService(
+            database,
+            recovered,
+            pending.id,
+            placement.coolifyProjectUuid,
+            "replacement",
+          );
+          const [released] = await database
+            .select()
+            .from(schema.deployments)
+            .where(eq(schema.deployments.id, id));
+          expect(released!.productionRuntimeJournal!.pending).toBeNull();
+          expect(released!.productionRuntimeJournal!.completed).toEqual(
+            journal.completed,
+          );
+          expect(
+            released!.productionRuntimeJournal!.absentServiceRecoveries![0]!
+              .effect,
+          ).toEqual(pending);
+          await expect(
+            releaseAbsentProductionService(
+              database,
+              recovered,
+              pending.id,
+              placement.coolifyProjectUuid,
+              "replacement",
+            ),
+          ).rejects.toThrow("intent changed");
+          // Restore this fixture to exercise the independent existing-service inspector below.
+          await database
+            .update(schema.deployments)
+            .set({
+              status: "interrupted",
+              claimToken: null,
+              leaseExpiresAt: null,
+              productionRuntimeJournal: journal,
+            })
+            .where(eq(schema.deployments.id, id));
+          await database
+            .update(schema.deploymentResources)
+            .set({ coolifyProjectUuid: placement.coolifyProjectUuid })
+            .where(eq(schema.deploymentResources.projectId, projectId));
+        }
         await expect(
           reconcileProductionSetup(database, environment, id, async () => null),
         ).rejects.toThrow("Saved evidence is preserved");
@@ -1224,6 +1372,196 @@ check(
   },
   40000,
 );
+check(
+  "failed publication retirement preserves startup evidence and inspects an uncertain Stop",
+  async () => {
+    const [source] = await database
+      .select()
+      .from(schema.deployments)
+      .where(eq(schema.deployments.id, deploymentId));
+    if (!source) throw new Error("Missing fixture deployment.");
+    const id = crypto.randomUUID(),
+      lease = crypto.randomUUID(),
+      requestId = crypto.randomUUID();
+    const savedBinding = { ...binding, deploymentId: id };
+    const image = `sha256:${"e".repeat(64)}`;
+    const facts: z.infer<typeof ProductionPublishingReceipt>["fact"][] = [
+      {
+        step: "http-volume",
+        name: `wrenly-deployment-http-${id}`,
+        createdAt: new Date().toISOString(),
+      },
+      {
+        step: "database-volume",
+        name: `wrenly-deployment-db-${id}`,
+        createdAt: new Date().toISOString(),
+      },
+      { step: "broker-network", networkId: "1".repeat(64) },
+      {
+        step: "broker-start",
+        networkId: "1".repeat(64),
+        containerId: "2".repeat(64),
+        imageId: image,
+        volumeName: `wrenly-deployment-db-${id}`,
+      },
+      {
+        step: "service-create",
+        serviceId: "fixture-service",
+        compositionSha256: "3".repeat(64),
+        appImageId: image,
+        appRegistryDigest: image,
+        ingressRegistryDigest: `sha256:${"4".repeat(64)}`,
+      },
+      { step: "service-start", serviceId: "fixture-service" },
+      {
+        step: "application-start",
+        containerId: "5".repeat(64),
+        imageId: image,
+      },
+      {
+        step: "route-verify",
+        url: "https://production.example.test/",
+        sourceSha256: savedBinding.sourceSha256,
+      },
+    ];
+    let journal: ProductionPublishingJournal = {
+      version: 1,
+      pending: null,
+      completed: [],
+    };
+    for (const fact of facts.slice(0, 6)) {
+      journal = beginProductionPublishingEffect(
+        savedBinding,
+        journal,
+        lease,
+        new Date(),
+      );
+      journal = acknowledgeProductionPublishingEffect(
+        savedBinding,
+        journal,
+        {
+          effect: journal.pending,
+          fact,
+          completedAt: new Date().toISOString(),
+        },
+        lease,
+      );
+    }
+    journal = beginProductionPublishingEffect(
+      savedBinding,
+      journal,
+      lease,
+      new Date(),
+    );
+    await database
+      .update(schema.deployments)
+      .set({ status: "failed" })
+      .where(eq(schema.deployments.id, deploymentId));
+    await database
+      .insert(schema.deployments)
+      .values({
+        ...source,
+        id,
+        idempotencyKey: crypto.randomUUID(),
+        requestIdentity: "fixture-retirement",
+        status: "interrupted",
+        claimToken: null,
+        leaseExpiresAt: null,
+        productionDatabaseBinding: savedBinding,
+        productionRuntimeJournal: journal,
+      });
+    const calls: string[] = [];
+    let loseReply = true;
+    const services = {
+      identify: async () => ({
+        applicationId: "3".repeat(64),
+        ingressId: "4".repeat(64),
+        serviceId: "fixture-service",
+      }),
+      prove: async (input: {
+        retirement: { pending: { step: string } | null };
+        inspectOnly: boolean;
+        assertHeld: () => Promise<void>;
+      }) => {
+        await input.assertHeld();
+        const step = input.retirement.pending!.step;
+        calls.push(`${step}:${input.inspectOnly}`);
+        if (step === "broker-stop" && loseReply) {
+          loseReply = false;
+          throw new Error("Lost Stop reply");
+        }
+      },
+    };
+    try {
+      await expect(
+        retireFailedProductionPublication(database, id, requestId, services),
+      ).rejects.toThrow("Lost Stop reply");
+      const [blocked] = await database
+        .select()
+        .from(schema.deployments)
+        .where(eq(schema.deployments.id, id));
+      expect(blocked?.status).toBe("interrupted");
+      expect(blocked?.productionRuntimeJournal?.pending).toEqual(
+        journal.pending,
+      );
+      expect(blocked?.productionRuntimeJournal?.retirement?.pending?.step).toBe(
+        "broker-stop",
+      );
+      await expect(
+        retireFailedProductionPublication(database, id, requestId, services),
+      ).rejects.toThrow("Inspect the pending");
+      await retireFailedProductionPublication(
+        database,
+        id,
+        requestId,
+        services,
+        true,
+      );
+      const [finished] = await database
+        .select()
+        .from(schema.deployments)
+        .where(eq(schema.deployments.id, id));
+      expect(finished?.status).toBe("failed");
+      expect(finished?.productionRuntimeJournal?.pending).toEqual(
+        journal.pending,
+      );
+      expect(finished?.productionRuntimeJournal?.completed).toEqual(
+        journal.completed,
+      );
+      expect(
+        finished?.productionRuntimeJournal?.retirement?.completed,
+      ).toHaveLength(4);
+      expect(calls).toEqual([
+        "service-stop:false",
+        "broker-stop:false",
+        "broker-stop:true",
+        "verify-stopped:false",
+        "sessions-idle:false",
+      ]);
+      await retireFailedProductionPublication(
+        database,
+        id,
+        requestId,
+        services,
+      );
+      expect(calls).toHaveLength(5);
+      await expect(
+        retireFailedProductionPublication(
+          database,
+          id,
+          crypto.randomUUID(),
+          services,
+        ),
+      ).rejects.toThrow("matches this request");
+    } finally {
+      await database
+        .update(schema.deployments)
+        .set({ status: "preparing" })
+        .where(eq(schema.deployments.id, deploymentId));
+    }
+  },
+);
+
 check(
   "changed resource schema, host or owner session refuses the next effect",
   async () => {

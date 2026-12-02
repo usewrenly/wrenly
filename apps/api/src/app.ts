@@ -138,6 +138,8 @@ export function createApp(
   if (handlers.sourceGitHub) {
     const source = handlers.sourceGitHub
     app.get('/api/source/github/project', c => source.sourceProject(c.req.raw))
+    if (source.branches) app.get('/api/source/github/branches', c => source.branches!(c.req.raw))
+    if (source.prepareBind) app.post('/api/source/github/bind/review', c => source.prepareBind!(c.req.raw))
     app.post('/api/source/github/bind', c => source.bindRepository(c.req.raw))
     app.post('/api/source/github/push/review', c => source.reviewPush(c.req.raw))
     app.post('/api/source/github/push/confirm', c => source.confirmPush(c.req.raw))

@@ -3,9 +3,11 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import {
   createDatabaseRuntimeComposition,
+  resolveDatabaseRuntimeComposition,
   createDatabaseRuntimeService,
   verifyDatabaseRuntimeService,
   startDatabaseRuntimeService,
+  readDatabaseRuntimeServiceRoute,
   type DatabaseRuntimeCompositionInput,
   type DeploymentProviderClient,
 } from "@wrenly/deploy";
@@ -39,7 +41,8 @@ export async function executeProductionServiceEffect(
   )
     throw new Error("Production service placement or saved intent changed.");
   ImageId.parse(images.appImageId);
-  const compositionInput: DatabaseRuntimeCompositionInput = {
+  let compositionInput: DatabaseRuntimeCompositionInput = {
+    version: 2,
     deploymentId: binding.deploymentId,
     projectId: binding.projectId,
     resourceId: binding.resourceId,
@@ -47,6 +50,10 @@ export async function executeProductionServiceEffect(
     ingressImage: images.ingressImage,
     framework: images.framework,
   };
+  const receipt = journal.completed[4]?.fact;
+  if (effect.step !== "service-create" && receipt?.step === "service-create") {
+    compositionInput = resolveDatabaseRuntimeComposition(compositionInput, receipt.compositionSha256);
+  }
   const composition = createDatabaseRuntimeComposition(compositionInput),
     compositionSha256 = createHash("sha256")
       .update(composition.document)
@@ -90,6 +97,8 @@ export async function executeProductionServiceEffect(
       compositionInput,
       signal,
     );
+    if (compositionInput.version === 2 && !await readDatabaseRuntimeServiceRoute(input.client, created.serviceId, compositionInput, signal))
+      throw new Error("Generated ingress domain is unavailable.");
     await startDatabaseRuntimeService(input.client, created.serviceId, signal);
     return { step: "service-start", serviceId: created.serviceId };
   } catch {

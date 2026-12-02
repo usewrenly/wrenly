@@ -52,6 +52,10 @@ export const ProductionPublishingEffect = z
     startedAt: z.iso.datetime(),
   })
   .strict();
+// Bound retained absence proofs so repeated recovery cannot grow the journal indefinitely.
+export const MAX_ABSENT_SERVICE_RECOVERIES = 8;
+export const SERVICE_CREATION_INDEX =
+  PRODUCTION_PUBLISHING_STEPS.indexOf("service-create");
 const Fact = z.discriminatedUnion("step", [
   z
     .object({
@@ -110,10 +114,75 @@ export const ProductionPublishingReceipt = z
     completedAt: z.iso.datetime(),
   })
   .strict();
+export const MAX_STARTUP_RECOVERIES = 8;
+export const APPLICATION_START_INDEX =
+  PRODUCTION_PUBLISHING_STEPS.indexOf("application-start");
+/** Retirement is separate evidence: it never acknowledges or overwrites the failed startup. */
+export const PRODUCTION_RETIREMENT_STEPS = [
+  "service-stop",
+  "broker-stop",
+  "verify-stopped",
+  "sessions-idle",
+] as const;
+export const ProductionPublicationRetirement = z
+  .object({
+    requestId: z.uuid(),
+    startedAt: z.iso.datetime(),
+    applicationId: DockerId,
+    ingressId: DockerId,
+    serviceId: RemoteId,
+    pending: z
+      .object({ id: z.uuid(), step: z.enum(PRODUCTION_RETIREMENT_STEPS) })
+      .strict()
+      .nullable(),
+    completed: z
+      .array(
+        z
+          .object({
+            id: z.uuid(),
+            step: z.enum(PRODUCTION_RETIREMENT_STEPS),
+            verifiedAt: z.iso.datetime(),
+          })
+          .strict(),
+      )
+      .max(PRODUCTION_RETIREMENT_STEPS.length),
+    completedAt: z.iso.datetime().optional(),
+  })
+  .strict();
+export type ProductionPublicationRetirement = z.infer<
+  typeof ProductionPublicationRetirement
+>;
 export const ProductionPublishingJournal = z
   .object({
     version: z.literal(1),
     pending: ProductionPublishingEffect.nullable(),
+    retirement: ProductionPublicationRetirement.optional(),
+    startupRecoveries: z
+      .array(
+        z
+          .object({
+            effect: ProductionPublishingEffect,
+            recoveredAt: z.iso.datetime(),
+            containerId: DockerId,
+            imageId: ImageId,
+          })
+          .strict(),
+      )
+      .max(MAX_STARTUP_RECOVERIES)
+      .optional(),
+    absentServiceRecoveries: z
+      .array(
+        z
+          .object({
+            effect: ProductionPublishingEffect,
+            recoveredAt: z.iso.datetime(),
+            previousProjectUuid: RemoteId,
+            projectUuid: RemoteId,
+          })
+          .strict(),
+      )
+      .max(MAX_ABSENT_SERVICE_RECOVERIES)
+      .optional(),
     completed: z
       .array(ProductionPublishingReceipt)
       .max(PRODUCTION_PUBLISHING_STEPS.length),
@@ -130,6 +199,71 @@ export function validateProductionPublishingJournal(
   const binding = ProductionPublishingBinding.parse(binding_),
     journal = ProductionPublishingJournal.parse(journal_);
   const ids = new Set<string>();
+  if (journal.retirement) {
+    const retirement = journal.retirement;
+    const service = journal.completed[SERVICE_CREATION_INDEX]?.fact;
+    const isUnreadyApplicationStart =
+      journal.completed.length === APPLICATION_START_INDEX &&
+      journal.pending?.step === "application-start";
+    const isUnconfirmedRouteVerify =
+      journal.completed.length === APPLICATION_START_INDEX + 1 &&
+      journal.pending?.step === "route-verify";
+    if (
+      (!isUnreadyApplicationStart && !isUnconfirmedRouteVerify) ||
+      service?.step !== "service-create" ||
+      service.serviceId !== retirement.serviceId
+    )
+      throw new Error("Retirement requires the original never-ready startup.");
+    for (let index = 0; index < retirement.completed.length; index++) {
+      const proof = retirement.completed[index]!;
+      if (
+        proof.step !== PRODUCTION_RETIREMENT_STEPS[index] ||
+        ids.has(proof.id) ||
+        Date.parse(proof.verifiedAt) <
+          Date.parse(
+            index === 0
+              ? retirement.startedAt
+              : retirement.completed[index - 1]!.verifiedAt,
+          )
+      )
+        throw new Error("Invalid retirement proof order.");
+      ids.add(proof.id);
+    }
+    if (
+      (retirement.pending &&
+        (retirement.pending.step !==
+          PRODUCTION_RETIREMENT_STEPS[retirement.completed.length] ||
+          ids.has(retirement.pending.id))) ||
+      (retirement.completedAt &&
+        (retirement.pending ||
+          retirement.completed.length !== PRODUCTION_RETIREMENT_STEPS.length ||
+          Date.parse(retirement.completedAt) <
+            Date.parse(retirement.completed.at(-1)!.verifiedAt)))
+    )
+      throw new Error("Retirement is not independently complete.");
+    if (retirement.pending) ids.add(retirement.pending.id);
+  }
+  for (const recovery of journal.startupRecoveries ?? []) {
+    if (
+      recovery.effect.step !== "application-start" ||
+      ids.has(recovery.effect.id) ||
+      Date.parse(recovery.recoveredAt) <
+        Date.parse(recovery.effect.startedAt) ||
+      (journal.completed[4]?.fact.step === "service-create" &&
+        journal.completed[4].fact.appImageId !== recovery.imageId)
+    )
+      throw new Error("Invalid application startup recovery history.");
+    ids.add(recovery.effect.id);
+  }
+  for (const recovery of journal.absentServiceRecoveries ?? []) {
+    if (
+      recovery.effect.step !== "service-create" ||
+      ids.has(recovery.effect.id) ||
+      Date.parse(recovery.recoveredAt) < Date.parse(recovery.effect.startedAt)
+    )
+      throw new Error("Invalid absent service recovery history.");
+    ids.add(recovery.effect.id);
+  }
   for (let index = 0; index < journal.completed.length; index++) {
     const receipt = journal.completed[index]!;
     if (
@@ -205,7 +339,7 @@ export function beginProductionPublishingEffect(
   z.uuid().parse(claimToken);
   const journal = validateProductionPublishingJournal(binding, journal_);
   const step = PRODUCTION_PUBLISHING_STEPS[journal.completed.length];
-  if (journal.pending || !step)
+  if (journal.retirement || journal.pending || !step)
     throw new Error(
       "Production publishing requires reconciliation or is already complete.",
     );
@@ -237,7 +371,7 @@ export function acknowledgeProductionPublishingEffect(
       "Production publishing acknowledgement no longer owns its intent.",
     );
   return validateProductionPublishingJournal(binding, {
-    version: 1,
+    ...journal,
     pending: null,
     completed: [...journal.completed, receipt],
   });

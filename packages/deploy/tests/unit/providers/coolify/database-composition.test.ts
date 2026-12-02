@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { resolveDatabaseRuntimeComposition } from "../../../../src/providers/coolify/database-runtime/composition";
 import { expect, test } from "bun:test";
 import { createDatabaseRuntimeComposition } from "../../../../src/providers/coolify/database-runtime/composition";
 const input = {
@@ -39,4 +41,18 @@ test("unbound identities and mutable image tags never become provider input", ()
     createDatabaseRuntimeComposition({ ...input, framework: "laravel" })
       .document,
   ).toContain("/app/bootstrap/cache");
+});
+
+test("automatic domains belong only to ingress and legacy receipts remain resolvable", () => {
+  const legacy = createDatabaseRuntimeComposition(input);
+  const automatic = createDatabaseRuntimeComposition({ ...input, version: 2 });
+  const document = JSON.parse(automatic.document);
+  expect(document.services.ingress.environment).toEqual({ SERVICE_URL_INGRESS_3000: "/" });
+  expect(document.services.application.environment).toBeUndefined();
+  expect(document.services.application.network_mode).toBe("none");
+  for (const [version, result] of [[1, legacy], [2, automatic]] as const) {
+    const hash = createHash("sha256").update(result.document).digest("hex");
+    expect(resolveDatabaseRuntimeComposition(input, hash).version).toBe(version);
+  }
+  expect(() => resolveDatabaseRuntimeComposition(input, "0".repeat(64))).toThrow();
 });

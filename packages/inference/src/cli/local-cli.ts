@@ -1,26 +1,27 @@
 // COMPONENT: Opt-in Local CLI Inference Adapter
-// PURPOSE: Run read-only probes and bounded single-turn completions via signed-in host CLIs (codex, claude, gemini).
+// PURPOSE: Run read-only probes and bounded single-turn completions via signed-in host CLIs (codex, claude, gemini, agy).
 // INPUTS: Fixed allowlisted CLI tool ID, OpenAI chat/completions Request payload, timeout/abort signals.
 // OUTPUTS: Read-only probe readiness + suggested models, or OpenAI-shaped chat completion JSON Response.
-// STEPS: Resolve fixed binary, spawn in an empty temp dir with allowlisted env, pipe prompt on stdin, bound output, clean up.
-// EDGE CASES: Missing binary, unauthenticated CLI, abort/timeout kills subprocess and deletes temp dir, image inputs rejected.
+// STEPS: Resolve fixed binary, validate/decode bounded data-URL images when supported, spawn in a private temp dir with allowlisted env, pipe prompt on stdin, bound output, clean up.
+// EDGE CASES: Missing binary, unauthenticated CLI, abort/timeout kills subprocess and deletes temp dir, invalid/oversize images or unsupported CLI image parts rejected.
 // ERROR STATES: Non-zero exit codes map safely to 401/429/404/502 JSON errors without leaking stderr or env values.
 
 import { type ChildProcessByStdio, spawn } from "node:child_process";
 import { accessSync, constants, existsSync, statSync } from "node:fs";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { delimiter, join, basename } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { InferenceTransportError } from "../network/transport";
 
-export const LOCAL_CLI_TOOLS = ["codex", "claude", "gemini"] as const;
+export const LOCAL_CLI_TOOLS = ["codex", "claude", "gemini", "agy"] as const;
 export type LocalCliTool = (typeof LOCAL_CLI_TOOLS)[number];
 
 export const LOCAL_CLI_LABELS: Record<LocalCliTool, string> = {
   codex: "Codex CLI (ChatGPT)",
   claude: "Claude Code CLI",
   gemini: "Gemini CLI",
+  agy: "Antigravity CLI",
 };
 
 export const LOCAL_CLI_DEFAULT_MODELS: Record<LocalCliTool, readonly string[]> = {
@@ -28,6 +29,7 @@ export const LOCAL_CLI_DEFAULT_MODELS: Record<LocalCliTool, readonly string[]> =
   codex: ["default"],
   claude: ["default", "sonnet", "opus", "haiku"],
   gemini: ["default"],
+  agy: ["default"],
 };
 
 export const LOCAL_CLI_REASONING_EFFORTS = [
@@ -231,12 +233,103 @@ function extractCodexCachedModelDetails(rawJson: string): LocalCliModelInfo[] {
   return visible.map((entry) => entry.info);
 }
 
+const AGY_MODELS_TIMEOUT_MS = 10_000;
+const ANSI_ESCAPE_PATTERN = /\x1b\[[0-9;]*[a-zA-Z]/g;
+const AGY_MODEL_LINE_PATTERN = /^([A-Za-z0-9._:@/-]{2,120})(?:\t+|\s{2,})(.+)$/;
+const AGY_EMBEDDED_EFFORT_PATTERN = /-(?:low|medium|high|xhigh|max)$/i;
+
+function isAgyRuntime(tool: LocalCliTool, binary: string): boolean {
+  return tool === "agy" || (tool === "gemini" && basename(binary) === "agy");
+}
+
+/** Parses `agy models` stdout (stripping ANSI spinner frames) into bounded model entries. */
+export function parseAgyModelsOutput(raw: string): LocalCliModelInfo[] {
+  const details: LocalCliModelInfo[] = [];
+  const seen = new Set<string>();
+  const cleaned = raw.replace(ANSI_ESCAPE_PATTERN, "");
+  for (const rawLine of cleaned.split(/[\r\n]+/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const match = line.match(AGY_MODEL_LINE_PATTERN);
+    if (match?.[1]) {
+      appendUniqueModelInfo(details, seen, { id: match[1] });
+    }
+  }
+  return details;
+}
+
+async function readAgyConfiguredModel(
+  env: Readonly<Record<string, string | undefined>>,
+): Promise<string | null> {
+  if (!env.HOME) return null;
+  const settingsRaw = await readBoundedUtf8(
+    join(env.HOME, ".gemini", "antigravity-cli", "settings.json"),
+    MAX_CONFIG_FILE_BYTES,
+  );
+  if (!settingsRaw) return null;
+  try {
+    const parsed = JSON.parse(settingsRaw) as { model?: unknown };
+    if (typeof parsed.model === "string" && isSafeModelId(parsed.model)) {
+      return parsed.model.trim();
+    }
+    if (
+      parsed.model &&
+      typeof parsed.model === "object" &&
+      !Array.isArray(parsed.model)
+    ) {
+      const name = (parsed.model as { name?: unknown }).name;
+      if (typeof name === "string" && isSafeModelId(name)) {
+        return name.trim();
+      }
+    }
+  } catch {
+    /* Ignore unreadable Antigravity CLI settings. */
+  }
+  return null;
+}
+
+async function collectAgyModelDetails(
+  binary: string | null,
+  env: Readonly<Record<string, string | undefined>>,
+  signal?: AbortSignal,
+): Promise<{ details: LocalCliModelInfo[]; exitCode: number | null }> {
+  const details: LocalCliModelInfo[] = [];
+  const seen = new Set<string>();
+  appendUniqueModelInfo(details, seen, { id: "default" });
+
+  const configured = await readAgyConfiguredModel(env);
+  if (configured) {
+    appendUniqueModelInfo(details, seen, { id: configured });
+  }
+
+  if (!binary) {
+    return { details, exitCode: null };
+  }
+
+  const deadline = signal
+    ? AbortSignal.any([signal, AbortSignal.timeout(AGY_MODELS_TIMEOUT_MS)])
+    : AbortSignal.timeout(AGY_MODELS_TIMEOUT_MS);
+  const hostEnv = pickLocalCliHostEnv(env);
+  const result = await runCliProcess({
+    argv: [binary, "models"],
+    env: hostEnv,
+    signal: deadline,
+  });
+  if (result.exitCode === 0) {
+    for (const item of parseAgyModelsOutput(result.stdout.toString("utf8"))) {
+      appendUniqueModelInfo(details, seen, item);
+    }
+  }
+  return { details, exitCode: result.exitCode };
+}
+
 /**
  * Discovers live model choices and capability metadata from local CLI config/caches.
  */
 export async function discoverLocalCliModelDetails(
   tool: LocalCliTool,
   env: Readonly<Record<string, string | undefined>> = process.env,
+  options?: { binaryOverride?: string; signal?: AbortSignal },
 ): Promise<LocalCliModelInfo[]> {
   const details: LocalCliModelInfo[] = [];
   const seen = new Set<string>();
@@ -278,6 +371,20 @@ export async function discoverLocalCliModelDetails(
       appendUniqueModelInfo(details, seen, item);
     }
     return details;
+  }
+
+  const binary =
+    options?.binaryOverride ?? resolveLocalCliBinary(tool, env);
+  if (tool === "agy" || (tool === "gemini" && binary && isAgyRuntime(tool, binary))) {
+    try {
+      const collected = await collectAgyModelDetails(binary, env, options?.signal);
+      return collected.details;
+    } catch {
+      appendUniqueModelInfo(details, seen, { id: "default" });
+      const configured = await readAgyConfiguredModel(env);
+      if (configured) appendUniqueModelInfo(details, seen, { id: configured });
+      return details;
+    }
   }
 
   appendUniqueModelInfo(details, seen, { id: "default" });
@@ -366,9 +473,25 @@ export const LOCAL_CLI_ENV_ALLOWLIST = [
   "TMPDIR",
 ] as const;
 
-const MAX_REQUEST_BYTES = 8 * 1024 * 1024;
+const MAX_REQUEST_BYTES = 12 * 1024 * 1024;
 const MAX_CLI_OUTPUT_BYTES = 2 * 1024 * 1024;
 const MAX_CLI_STDERR_BYTES = 64 * 1024;
+const MAX_CLI_IMAGE_COUNT = 4;
+const MAX_CLI_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_CLI_TOTAL_IMAGE_BYTES = 12 * 1024 * 1024;
+const IMAGE_DATA_URL_PATTERN =
+  /^data:(image\/(?:webp|png|jpeg|gif));base64,([A-Za-z0-9+/=\s]+)$/;
+type SupportedCliImageMime =
+  | "image/webp"
+  | "image/png"
+  | "image/jpeg"
+  | "image/gif";
+const IMAGE_MIME_TO_EXT: Record<SupportedCliImageMime, string> = {
+  "image/webp": "webp",
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/gif": "gif",
+};
 const PROBE_TIMEOUT_MS = 5_000;
 const DEFAULT_TIMEOUT_MS = 300_000;
 const MAX_TIMEOUT_MS = 600_000;
@@ -416,20 +539,30 @@ function isExecutableFile(filePath: string): boolean {
   }
 }
 
-/** Resolves only a fixed allowlisted CLI executable from PATH or ~/.local/bin. */
+function resolveExecutableName(
+  name: string,
+  env: Readonly<Record<string, string | undefined>>,
+): string | null {
+  for (const directory of (env.PATH ?? "").split(delimiter)) {
+    if (!directory) continue;
+    const candidate = join(directory, name);
+    if (isExecutableFile(candidate)) return candidate;
+  }
+  if (env.HOME) {
+    const candidate = join(env.HOME, ".local", "bin", name);
+    if (isExecutableFile(candidate)) return candidate;
+  }
+  return null;
+}
+
+/** Resolves only a fixed allowlisted CLI executable from PATH or ~/.local/bin, with gemini -> agy fallback. */
 export function resolveLocalCliBinary(
   tool: LocalCliTool,
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): string | null {
-  for (const directory of (env.PATH ?? "").split(delimiter)) {
-    if (!directory) continue;
-    const candidate = join(directory, tool);
-    if (isExecutableFile(candidate)) return candidate;
-  }
-  if (env.HOME) {
-    const candidate = join(env.HOME, ".local", "bin", tool);
-    if (isExecutableFile(candidate)) return candidate;
-  }
+  const direct = resolveExecutableName(tool, env);
+  if (direct) return direct;
+  if (tool === "gemini") return resolveExecutableName("agy", env);
   return null;
 }
 
@@ -697,21 +830,58 @@ export async function probeLocalCli(
   modelDetails?: LocalCliModelInfo[];
   error?: { message: string };
 }> {
+  const envSource = options?.env ?? process.env;
   const hostEnv = pickLocalCliHostEnv(options?.env);
   const binary =
-    options?.binaryOverride ?? resolveLocalCliBinary(tool, options?.env ?? process.env);
+    options?.binaryOverride ?? resolveLocalCliBinary(tool, envSource);
   if (!binary) {
     return {
       state: "error",
       models: [],
       error: {
-        message: `${LOCAL_CLI_LABELS[tool]} is not installed on the Wrenly host. Install \`${tool}\` and sign in, then check again.`,
+        message:
+          tool === "gemini"
+            ? "Gemini CLI is not installed on the Wrenly host. Install `gemini` or `agy` (Antigravity CLI) and sign in, then check again."
+            : `${LOCAL_CLI_LABELS[tool]} is not installed on the Wrenly host. Install \`${tool}\` and sign in, then check again.`,
       },
     };
   }
+  const agyMode = isAgyRuntime(tool, binary);
+  const timeoutMs = agyMode ? AGY_MODELS_TIMEOUT_MS : PROBE_TIMEOUT_MS;
   const deadline = signal
-    ? AbortSignal.any([signal, AbortSignal.timeout(PROBE_TIMEOUT_MS)])
-    : AbortSignal.timeout(PROBE_TIMEOUT_MS);
+    ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
+    : AbortSignal.timeout(timeoutMs);
+  if (agyMode) {
+    try {
+      const collected = await collectAgyModelDetails(binary, hostEnv, deadline);
+      if (collected.exitCode !== 0) {
+        return {
+          state: "error",
+          models: [],
+          error: {
+            message: `${LOCAL_CLI_LABELS[tool]} could not be verified on this host. Run \`agy\` on the server to sign in, then check again.`,
+          },
+        };
+      }
+      return {
+        state: "ready",
+        models: collected.details.map((item) => item.id),
+        modelDetails: collected.details,
+      };
+    } catch (error) {
+      return {
+        state: "error",
+        models: [],
+        error: {
+          message: deadline.aborted
+            ? `${LOCAL_CLI_LABELS[tool]} check timed out.`
+            : error instanceof Error
+              ? error.message
+              : `${LOCAL_CLI_LABELS[tool]} check failed.`,
+        },
+      };
+    }
+  }
   const argv: [string, ...string[]] =
     tool === "codex" ? [binary, "login", "status"] : [binary, "--version"];
   try {
@@ -754,15 +924,116 @@ export async function probeLocalCli(
   }
 }
 
-function flattenMessages(
+interface CliDecodedImage {
+  fileName: string;
+  bytes: Buffer;
+}
+
+function matchesImageSignature(
+  mime: SupportedCliImageMime,
+  bytes: Buffer,
+): boolean {
+  if (mime === "image/webp") {
+    return (
+      bytes.length >= 12 &&
+      bytes[0] === 0x52 &&
+      bytes[1] === 0x49 &&
+      bytes[2] === 0x46 &&
+      bytes[3] === 0x46 &&
+      bytes[8] === 0x57 &&
+      bytes[9] === 0x45 &&
+      bytes[10] === 0x42 &&
+      bytes[11] === 0x50
+    );
+  }
+  if (mime === "image/png") {
+    return (
+      bytes.length >= 8 &&
+      bytes[0] === 0x89 &&
+      bytes[1] === 0x50 &&
+      bytes[2] === 0x4e &&
+      bytes[3] === 0x47 &&
+      bytes[4] === 0x0d &&
+      bytes[5] === 0x0a &&
+      bytes[6] === 0x1a &&
+      bytes[7] === 0x0a
+    );
+  }
+  if (mime === "image/jpeg") {
+    return (
+      bytes.length >= 3 &&
+      bytes[0] === 0xff &&
+      bytes[1] === 0xd8 &&
+      bytes[2] === 0xff
+    );
+  }
+  if (mime === "image/gif") {
+    if (bytes.length < 6) return false;
+    const header = bytes.subarray(0, 6).toString("ascii");
+    return header === "GIF87a" || header === "GIF89a";
+  }
+  return false;
+}
+
+function decodeCliImageDataUrl(rawUrl: unknown): {
+  mime: SupportedCliImageMime;
+  ext: string;
+  bytes: Buffer;
+} {
+  if (typeof rawUrl !== "string") {
+    throw new InferenceTransportError("Image attachment URL is invalid.");
+  }
+  const match = rawUrl.match(IMAGE_DATA_URL_PATTERN);
+  if (!match?.[1] || !match[2]) {
+    throw new InferenceTransportError(
+      "Local CLI image attachments must be base64 data URLs (PNG, JPEG, WebP, or GIF).",
+    );
+  }
+  const mime = match[1] as SupportedCliImageMime;
+  const cleaned = match[2].replace(/\s+/g, "");
+  if (
+    cleaned.length === 0 ||
+    cleaned.length % 4 !== 0 ||
+    !/^[A-Za-z0-9+/]+={0,2}$/.test(cleaned)
+  ) {
+    throw new InferenceTransportError("Image attachment data is malformed.");
+  }
+  const bytes = Buffer.from(cleaned, "base64");
+  if (bytes.toString("base64") !== cleaned) {
+    throw new InferenceTransportError("Image attachment data is malformed.");
+  }
+  if (bytes.byteLength === 0 || bytes.byteLength > MAX_CLI_IMAGE_BYTES) {
+    throw new InferenceTransportError(
+      "Image attachment size exceeds the supported limit.",
+    );
+  }
+  if (!matchesImageSignature(mime, bytes)) {
+    throw new InferenceTransportError(
+      "Image attachment bytes do not match the declared media type.",
+    );
+  }
+  return {
+    mime,
+    ext: IMAGE_MIME_TO_EXT[mime],
+    bytes,
+  };
+}
+
+function prepareCliPromptAndImages(
   messages: unknown,
-  requireJsonObject: boolean,
-  codexDirectMode = false,
-): string {
+  options: {
+    requireJsonObject: boolean;
+    mode: "agy" | "codex" | "plain";
+    supportsImages: boolean;
+  },
+): { prompt: string; images: CliDecodedImage[] } {
   if (!Array.isArray(messages) || !messages.length) {
     throw new InferenceTransportError("Inference messages are required.");
   }
   const sections: string[] = [];
+  const images: CliDecodedImage[] = [];
+  let totalImageBytes = 0;
+
   for (const entry of messages) {
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
       throw new InferenceTransportError("Inference message entry is invalid.");
@@ -776,11 +1047,38 @@ function flattenMessages(
       const parts: string[] = [];
       for (const part of msg.content) {
         if (!part || typeof part !== "object") continue;
-        const p = part as { type?: unknown; text?: unknown };
+        const p = part as {
+          type?: unknown;
+          text?: unknown;
+          image_url?: { url?: unknown };
+        };
         if (p.type === "image_url") {
-          throw new InferenceTransportError(
-            "Local CLI providers do not support image attachments.",
+          if (!options.supportsImages) {
+            throw new InferenceTransportError(
+              "This local CLI provider does not support image attachments.",
+            );
+          }
+          if (images.length >= MAX_CLI_IMAGE_COUNT) {
+            throw new InferenceTransportError(
+              "Attach up to four images per request.",
+            );
+          }
+          const decoded = decodeCliImageDataUrl(p.image_url?.url);
+          if (totalImageBytes + decoded.bytes.byteLength > MAX_CLI_TOTAL_IMAGE_BYTES) {
+            throw new InferenceTransportError(
+              "Combined image attachments exceed the supported size.",
+            );
+          }
+          totalImageBytes += decoded.bytes.byteLength;
+          const index = images.length + 1;
+          const fileName = `attachment-${index}.${decoded.ext}`;
+          images.push({ fileName, bytes: decoded.bytes });
+          parts.push(
+            options.mode === "agy"
+              ? `[Attached image ${index}: ./${fileName}]`
+              : `[Attached image ${index}: ${fileName}]`,
           );
+          continue;
         }
         if (typeof p.text === "string") parts.push(p.text);
       }
@@ -791,15 +1089,19 @@ function flattenMessages(
     sections.push(`[${role}]\n${text}`);
   }
   let prompt = sections.join("\n\n");
-  if (codexDirectMode) {
+  if (options.mode === "agy" && images.length > 0) {
+    const fileList = images.map((img) => `./${img.fileName}`).join(", ");
+    prompt +=
+      `\n\nEXECUTION NOTE: First call view_file on each attached local image file in the current working directory (${fileList}) so you can inspect the visual reference directly, then respond in a single message without running shell commands or reading any other files.`;
+  } else if (options.mode === "codex" || options.mode === "agy") {
     prompt +=
       "\n\nEXECUTION NOTE: Respond directly in a single message without running shell commands or inspecting the filesystem.";
   }
-  if (requireJsonObject) {
+  if (options.requireJsonObject) {
     prompt +=
       "\n\nOUTPUT REQUIREMENT: Return ONLY one valid JSON object. No markdown code fences, no prose before or after.";
   }
-  return prompt;
+  return { prompt, images };
 }
 
 function classifyCliStderrStatus(stderr: string): 401 | 404 | 429 | 502 {
@@ -815,6 +1117,105 @@ function unwrapSingleJsonFence(text: string): string {
   return match?.[1] !== undefined ? match[1].trim() : text;
 }
 
+interface AgyParsedStreamResult {
+  response?: string;
+  status?: string;
+  error?: string;
+  usage?: {
+    prompt_tokens: number;
+    completion_tokens: number;
+    total_tokens: number;
+  };
+}
+
+/** Extracts text response, terminal status, error, and token usage from `agy --output-format stream-json`. */
+export function parseAgyStreamJsonOutput(raw: string): AgyParsedStreamResult {
+  const deltas: string[] = [];
+  let lastResponseStepIndex: number | undefined;
+  let status: string | undefined;
+  let resultResponse: string | undefined;
+  let error: string | undefined;
+  let usage: AgyParsedStreamResult["usage"];
+
+  for (const rawLine of raw.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || !line.startsWith("{")) continue;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) continue;
+    const record = parsed as {
+      event?: unknown;
+      step_update?: {
+        step_index?: unknown;
+        step_type?: unknown;
+        text_delta?: unknown;
+      };
+      result?: {
+        status?: unknown;
+        response?: unknown;
+        error?: unknown;
+        usage?: {
+          input_tokens?: unknown;
+          output_tokens?: unknown;
+          total_tokens?: unknown;
+        };
+      };
+    };
+    if (
+      record.event === "step_update" &&
+      record.step_update?.step_type === "agent_response" &&
+      typeof record.step_update.text_delta === "string"
+    ) {
+      if (
+        typeof record.step_update.step_index === "number" &&
+        record.step_update.step_index !== lastResponseStepIndex
+      ) {
+        deltas.length = 0;
+        lastResponseStepIndex = record.step_update.step_index;
+      }
+      deltas.push(record.step_update.text_delta);
+    } else if (record.event === "result" && record.result && typeof record.result === "object") {
+      if (typeof record.result.status === "string") status = record.result.status;
+      if (typeof record.result.response === "string") resultResponse = record.result.response;
+      if (typeof record.result.error === "string") error = record.result.error;
+      const u = record.result.usage;
+      if (
+        u &&
+        typeof u === "object" &&
+        typeof u.input_tokens === "number" &&
+        typeof u.output_tokens === "number"
+      ) {
+        usage = {
+          prompt_tokens: u.input_tokens,
+          completion_tokens: u.output_tokens,
+          total_tokens:
+            typeof u.total_tokens === "number"
+              ? u.total_tokens
+              : u.input_tokens + u.output_tokens,
+        };
+      }
+    }
+  }
+
+  const response =
+    resultResponse && resultResponse.trim().length > 0
+      ? resultResponse
+      : status === "SUCCESS" && deltas.length > 0
+        ? deltas.join("")
+        : undefined;
+
+  return {
+    ...(response !== undefined ? { response } : {}),
+    ...(status !== undefined ? { status } : {}),
+    ...(error !== undefined ? { error } : {}),
+    ...(usage !== undefined ? { usage } : {}),
+  };
+}
+
 function buildCliCommand(
   tool: LocalCliTool,
   binary: string,
@@ -824,11 +1225,34 @@ function buildCliCommand(
   options?: {
     reasoningEffort?: LocalCliReasoningEffort;
     serviceTier?: LocalCliServiceTier;
+    imagePaths?: readonly string[];
   },
 ): [string, ...string[]] {
   const explicitModel =
     model && model !== "default" ? model.trim() : undefined;
+  if (isAgyRuntime(tool, binary)) {
+    const hasEmbeddedEffort = Boolean(
+      explicitModel && AGY_EMBEDDED_EFFORT_PATTERN.test(explicitModel),
+    );
+    return [
+      binary,
+      "--input-format",
+      "stream-json",
+      "--output-format",
+      "stream-json",
+      "--disable-slash-commands",
+      "--sandbox",
+      ...(explicitModel ? ["--model", explicitModel] : []),
+      ...(options?.reasoningEffort && !hasEmbeddedEffort
+        ? ["--effort", options.reasoningEffort]
+        : []),
+    ];
+  }
   if (tool === "codex") {
+    const imageFlags = (options?.imagePaths ?? []).flatMap((imagePath) => [
+      "-i",
+      imagePath,
+    ]);
     return [
       binary,
       "exec",
@@ -857,6 +1281,7 @@ function buildCliCommand(
           ]
         : []),
       ...(options?.serviceTier === "fast" ? ["-c", 'service_tier="fast"'] : []),
+      ...imageFlags,
       "-o",
       outFile,
       "-",
@@ -943,19 +1368,6 @@ export function createCliInferenceFetch(configuration: {
       );
     }
     const runtimeEnv = configuration.env ?? process.env;
-    const requireJsonObject = data.response_format?.type === "json_object";
-    const prompt = flattenMessages(
-      data.messages,
-      requireJsonObject,
-      configuration.tool === "codex",
-    );
-    const model = typeof data.model === "string" ? data.model : undefined;
-    const reasoningEffort =
-      normalizeReasoningEffort(data.reasoning_effort) ??
-      normalizeReasoningEffort(runtimeEnv.WRENLY_MODEL_REASONING_EFFORT);
-    const serviceTier =
-      normalizeServiceTier(data.service_tier) ??
-      normalizeServiceTier(runtimeEnv.WRENLY_MODEL_SERVICE_TIER);
     const hostEnv = pickLocalCliHostEnv(configuration.env);
     const binary =
       configuration.binaryOverride ??
@@ -971,27 +1383,64 @@ export function createCliInferenceFetch(configuration: {
         { status: 502 },
       );
     }
+    const agyMode = isAgyRuntime(configuration.tool, binary);
+    const cliMode: "agy" | "codex" | "plain" = agyMode
+      ? "agy"
+      : configuration.tool === "codex"
+        ? "codex"
+        : "plain";
+    const requireJsonObject = data.response_format?.type === "json_object";
+    const { prompt: flattenedPrompt, images } = prepareCliPromptAndImages(
+      data.messages,
+      {
+        requireJsonObject,
+        mode: cliMode,
+        supportsImages: agyMode || configuration.tool === "codex",
+      },
+    );
+    const stdinText = agyMode
+      ? `${JSON.stringify({ event: "user", message: { content: flattenedPrompt } })}\n`
+      : flattenedPrompt;
+    const model = typeof data.model === "string" ? data.model : undefined;
+    const reasoningEffort =
+      normalizeReasoningEffort(data.reasoning_effort) ??
+      normalizeReasoningEffort(runtimeEnv.WRENLY_MODEL_REASONING_EFFORT);
+    const serviceTier =
+      normalizeServiceTier(data.service_tier) ??
+      normalizeServiceTier(runtimeEnv.WRENLY_MODEL_SERVICE_TIER);
 
     const tmpDir = await mkdtemp(join(tmpdir(), "wrenly-cli-"));
     const outFile = join(tmpDir, "response.txt");
-    const argv = buildCliCommand(
-      configuration.tool,
-      binary,
-      tmpDir,
-      outFile,
-      model,
-      { reasoningEffort, serviceTier },
-    );
     try {
+      const imagePaths: string[] = [];
+      for (const image of images) {
+        const imagePath = join(tmpDir, image.fileName);
+        await writeFile(imagePath, image.bytes, { mode: 0o600 });
+        imagePaths.push(imagePath);
+      }
+      const argv = buildCliCommand(
+        configuration.tool,
+        binary,
+        tmpDir,
+        outFile,
+        model,
+        { reasoningEffort, serviceTier, imagePaths },
+      );
       const { exitCode, stdout, stderr, codexJson } = await runCliProcess({
         argv,
         cwd: tmpDir,
         env: hostEnv,
-        stdinText: prompt,
+        stdinText,
         signal,
         codexJsonMode: configuration.tool === "codex",
       });
-      if (exitCode !== 0 && !codexJson?.turnCompleted) {
+      const agyParsed = agyMode
+        ? parseAgyStreamJsonOutput(stdout.toString("utf8"))
+        : undefined;
+      if (
+        (exitCode !== 0 && !codexJson?.turnCompleted) ||
+        (agyParsed?.status !== undefined && agyParsed.status !== "SUCCESS")
+      ) {
         return Response.json(
           {
             error: {
@@ -1001,7 +1450,9 @@ export function createCliInferenceFetch(configuration: {
           },
           {
             status: classifyCliStderrStatus(
-              [stderr, codexJson?.turnFailedMessage].filter(Boolean).join("\n"),
+              [stderr, codexJson?.turnFailedMessage, agyParsed?.error]
+                .filter(Boolean)
+                .join("\n"),
             ),
           },
         );
@@ -1020,6 +1471,8 @@ export function createCliInferenceFetch(configuration: {
         if (!content.trim() && codexJson?.agentMessageText) {
           content = codexJson.agentMessageText;
         }
+      } else if (agyMode) {
+        content = agyParsed?.response ?? "";
       } else {
         content = stdout.toString("utf8");
       }
@@ -1046,16 +1499,18 @@ export function createCliInferenceFetch(configuration: {
         );
       }
       const usage =
-        codexJson?.usage &&
-        typeof codexJson.usage.input_tokens === "number" &&
-        typeof codexJson.usage.output_tokens === "number"
-          ? {
-              prompt_tokens: codexJson.usage.input_tokens,
-              completion_tokens: codexJson.usage.output_tokens,
-              total_tokens:
-                codexJson.usage.input_tokens + codexJson.usage.output_tokens,
-            }
-          : undefined;
+        agyMode && agyParsed?.usage
+          ? agyParsed.usage
+          : codexJson?.usage &&
+              typeof codexJson.usage.input_tokens === "number" &&
+              typeof codexJson.usage.output_tokens === "number"
+            ? {
+                prompt_tokens: codexJson.usage.input_tokens,
+                completion_tokens: codexJson.usage.output_tokens,
+                total_tokens:
+                  codexJson.usage.input_tokens + codexJson.usage.output_tokens,
+              }
+            : undefined;
       return Response.json({
         id: `cli-${crypto.randomUUID()}`,
         object: "chat.completion",

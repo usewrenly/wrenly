@@ -156,3 +156,25 @@ a dedicated PostgreSQL volume. It preserves its private test directory/data for 
 ```bash
 WRENLY_TEST_INSTALLER=true bun --no-env-file test apps/cli/tests/lifecycle.integration.test.ts
 ```
+
+## Optional model settings
+
+New installations include these settings in the root `.env`:
+
+```dotenv
+# Enable only if you want Wrenly to run installed host CLI model providers.
+WRENLY_LOCAL_CLI_PROVIDERS_ENABLED=false
+# Seconds to wait for a model response; allowed range: 30–600.
+WRENLY_MODEL_TIMEOUT_SECONDS=180
+```
+
+To use host CLI providers, change the first value to `true`. For slower models,
+you can change the deadline to `300`. Restart the installation after editing:
+
+```bash
+bunx @wrenly/cli stop
+bunx @wrenly/cli start --yes
+```
+
+Run those commands inside your installation; the CLI detects its directory.
+Existing installations keep their settings: a new CLI version does not overwrite `.env`.

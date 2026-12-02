@@ -12,9 +12,10 @@ Provider setup happens in the interface rather than through routine `.env` edits
 
 The instance owner opens **Settings → Providers**.
 
-1. Choose **Local · Ollama**, **Hosted provider**, or the advanced compatible-endpoint option.
+1. Choose **Local · Ollama**, **Local · CLI**, **Hosted provider**, or the advanced compatible-endpoint option.
 2. For hosted inference, search the catalog, choose a provider marked compatible and
    review its destination. Enter its token when required. For Ollama, enter its server address.
+   For **Local · CLI**, pick a signed-in host CLI (`Antigravity CLI` / `agy`, `Codex CLI`, `Claude Code CLI`, or `Gemini CLI`).
 3. Select **Save connection**. Saving stores configuration; it does not start inference.
 4. Select **Check connection** on the saved card. Choose an installed or served model.
    If listing is unavailable, an entered/catalog ID remains labelled as not live-verified.
@@ -67,6 +68,15 @@ Wrenly. The API machine may differ from the browser machine.
 Wrenly does not scan unrelated hosts or download large models automatically. The
 catalog includes an attributed local snapshot; normal browsing does not require internet.
 The owner can explicitly refresh metadata without retargeting saved credentials.
+
+## Set up local CLI providers
+
+Wrenly can invoke signed-in local CLI tools on the API host (such as `Antigravity CLI` (`agy`), `Codex CLI`, `Claude Code CLI`, and `Gemini CLI`) without copying API keys into `.env`:
+
+1. Install and sign in to the CLI on the machine running the Wrenly API (for example `agy` at `~/.local/bin/agy`, `codex login`, or `claude`).
+2. Add the provider under **Settings → Providers → Local · CLI**. If you choose `Gemini CLI` on a host where legacy `gemini` is absent and `agy` is installed, Wrenly automatically uses `agy` (`agy models` discovers available models live).
+3. Click **Check connection** and choose a discovered model or **default** as your instance default.
+4. For vision/image prompts, mark the saved model under **Edit → Images** on **Antigravity CLI (`agy`)** or **Codex CLI (`codex`)**.
 
 ## Manage a saved connection
 

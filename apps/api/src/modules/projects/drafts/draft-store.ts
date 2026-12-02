@@ -267,10 +267,29 @@ export async function mutateDraft(
       }
       const revision = crypto.randomUUID();
       if ("draftId" in input) {
+        // A freshly installed owner can save ideas before inviting a team;
+        // organization membership is created separately from protected setup.
+        const initializedOwner = exists(
+          tx
+            .select({ id: instanceSetup.id })
+            .from(instanceSetup)
+            .where(
+              and(
+                eq(instanceSetup.id, 1),
+                isNotNull(instanceSetup.initializedAt),
+                eq(instanceSetup.ownerId, actorId),
+              ),
+            ),
+        );
         const [accepted] = await tx
           .select({ id: user.id })
           .from(user)
-          .where(and(eq(user.id, actorId), membership(tx, actorId)));
+          .where(
+            and(
+              eq(user.id, actorId),
+              or(initializedOwner, membership(tx, actorId)),
+            ),
+          );
         if (!accepted)
           throw new DraftError(
             403,

@@ -103,7 +103,7 @@ export async function continueProductionPublication(
     );
     await assertHeld();
     await finishDeployment(database, owned, { status: "success", url });
-  } catch {
+  } catch (cause) {
     cancelled.abort();
     clearInterval(timer);
     await heartbeat;
@@ -114,6 +114,7 @@ export async function continueProductionPublication(
       }).catch(() => {});
     throw new Error(
       "Production continuation could not be confirmed. Saved receipts and pending effects are preserved; inspect the original operation before continuing.",
+      { cause },
     );
   } finally {
     clearInterval(timer);

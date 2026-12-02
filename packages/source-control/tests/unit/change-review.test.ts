@@ -39,10 +39,20 @@ test("review rejects credential exports and every kind of workflow modification"
     ),
   ).toThrow();
 });
-test("new-branch selection excludes default branches and ambiguous Git refs", () => {
-  expect(() => assertNewSourceBranch("wrenly/booking-update")).not.toThrow();
+test("new-branch selection allows custom branches while excluding default and ambiguous Git refs", () => {
+  for (const valid of [
+    "wrenly/booking-update",
+    "dev-01",
+    "feature/notes-ui",
+    "release/v1.0",
+  ]) {
+    expect(() => assertNewSourceBranch(valid)).not.toThrow();
+  }
   for (const branch of [
     "main",
+    "master",
+    "MAIN",
+    "HEAD",
     "refs/heads/main",
     "wrenly/a..b",
     "wrenly/a.lock",
@@ -50,6 +60,8 @@ test("new-branch selection excludes default branches and ambiguous Git refs", ()
     "wrenly/a/",
     "wrenly/@{a}",
     "wrenly/",
+    "a/.hidden",
+    "a/b.",
   ])
     expect(() => assertNewSourceBranch(branch)).toThrow();
 });

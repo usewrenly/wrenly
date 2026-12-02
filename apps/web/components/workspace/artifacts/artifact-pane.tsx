@@ -168,7 +168,7 @@ export function ArtifactPane({
       badge: state.logs.length ? String(state.logs.length) : undefined,
     },
     ...(databasePane
-      ? [{ id: "database" as const, label: "Database", badge: "Experimental" }]
+      ? [{ id: "database" as const, label: "Database" }]
       : []),
   ];
 

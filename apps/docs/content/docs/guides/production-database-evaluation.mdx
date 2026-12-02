@@ -32,14 +32,17 @@ disposable test projects while this feature remains **Experimental**.
 ## Step 1 · Build local runtime images
 
 Complete [Set up publishing](/docs/guides/publishing-setup) (Gitea, local registry on `5001`,
-and Coolify) first, then build the required images and `@wrenly/api` from your installation root:
+and Coolify) first, then build all required toolchain images and `@wrenly/api` from your installation root:
 
 ```bash
 docker build -t wrenly/postgres-runtime:17 packages/sandbox/images/postgres
 docker build -t wrenly/database-socket:1 packages/sandbox/images/database-socket
 docker build -t wrenly/database-socket:2 packages/sandbox/images/database-socket
 docker build -t wrenly/deployment-ingress:1 -f packages/sandbox/images/deployment-ingress/Dockerfile packages/sandbox
-bun run --filter @wrenly/api build
+docker build -t wrenly/laravel-runtime:13-php8.4 packages/sandbox/images/laravel
+docker build --target nextjs -t wrenly/framework-inspection-nextjs:1 -f packages/sandbox/images/framework-inspection/Dockerfile .
+docker build --target laravel -t wrenly/framework-inspection-laravel:1 -f packages/sandbox/images/framework-inspection/Dockerfile .
+bun run --cwd apps/api build
 ```
 
 Upload the trusted broker and ingress images to your local private registry:
@@ -50,17 +53,21 @@ bun run prepare-production-images --confirm-private-upload
 
 Copy the three environment variables printed by the command into your root `.env`
 (`WRENLY_PRODUCTION_BROKER_IMAGE_ID`, `WRENLY_PRODUCTION_INGRESS_IMAGE_ID`, and
-`WRENLY_PRODUCTION_INGRESS_IMAGE`).
+`WRENLY_PRODUCTION_INGRESS_IMAGE`). Keep those exact SHA-256 values synchronized with the local Docker images.
 
-## Step 2 · Install the host runtime helper
+## Step 2 · Install the host runtime helper and SSH access
 
 Wrenly executes read-only Docker inspection and socket lifecycle operations on the deployment host
 through a dedicated helper binary. Install the built bundle into `/usr/local/lib/wrenly`:
 
 ```bash
 sudo install -d -m 0755 /usr/local/lib/wrenly
-sudo install -m 0644 apps/api/dist/runtime-host.js /usr/local/lib/wrenly/runtime-host.js
+sudo install -o root -g root -m 0755 apps/api/dist/runtime-host.js /usr/local/lib/wrenly/runtime-host.js
 ```
+
+> **Important after upgrades:** Whenever you update Wrenly or rebuild `apps/api`, re-run
+> `sudo install -o root -g root -m 0755 apps/api/dist/runtime-host.js /usr/local/lib/wrenly/runtime-host.js`
+> so `/usr/local/lib/wrenly/runtime-host.js` stays in sync with the API's checks.
 
 Inspect `command -v bun` and create `/usr/local/bin/wrenly-runtime-host` pointing to your Bun
 binary (replace `/home/YOUR_USER/.bun/bin/bun` with the output of `command -v bun`):
@@ -74,21 +81,36 @@ sudo chmod 0755 /usr/local/bin/wrenly-runtime-host
 sudo chown root:root /usr/local/bin/wrenly-runtime-host /usr/local/lib/wrenly/runtime-host.js
 ```
 
-> If deploying to a separate remote host instead of the local private address, copy `runtime-host.js`, load
-> `docker save wrenly/database-socket:2` onto that host, and confirm its `docker image inspect`
-> ID matches `WRENLY_PRODUCTION_BROKER_IMAGE_ID`.
+Set up a dedicated Ed25519 SSH key for Wrenly to reach your deployment account on `10.0.0.1`
+(skip `ssh-keygen` if you already created this keypair):
+
+```bash
+mkdir -p .local/prod-pg/ssh ~/.ssh
+chmod 700 ~/.ssh .local/prod-pg/ssh
+ssh-keygen -t ed25519 -N "" -C "wrenly-deploy-host" -f .local/prod-pg/ssh/id_ed25519
+cat .local/prod-pg/ssh/id_ed25519.pub >> ~/.ssh/authorized_keys
+chmod 600 ~/.ssh/authorized_keys .local/prod-pg/ssh/id_ed25519
+```
+
+> If deploying to a separate remote host instead of the local private address, copy `runtime-host.js`,
+> authorize `.local/prod-pg/ssh/id_ed25519.pub` on that host, load `docker save wrenly/database-socket:2`
+> onto that host, and confirm its `docker image inspect` ID matches `WRENLY_PRODUCTION_BROKER_IMAGE_ID`.
 
 ## Step 3 · Configure private hostnames and start a TLS PostgreSQL 17 server
 
 Wrenly requires private dotted DNS hostnames that resolve to RFC 1918 private addresses (loopback
 addresses such as `127.0.0.1` are refused for Production targets). For single-host evaluation, add
-private aliases pointing to `10.0.0.1` in `/etc/hosts` (keeping `10.0.0.1` routable on loopback):
+private aliases pointing to `10.0.0.1` in `/etc/hosts` and bind `10.0.0.1/32` on loopback:
 
 ```bash
 sudo ip addr add 10.0.0.1/32 dev lo 2>/dev/null || true
 grep -q "pg.wrenly.internal" /etc/hosts || \
   echo "10.0.0.1 pg.wrenly.internal host.wrenly.internal host.docker.internal" | sudo tee -a /etc/hosts
 ```
+
+> **Note across reboots:** `ip addr add 10.0.0.1/32 dev lo` is not persistent across Linux reboots unless
+> configured in your network manager (`systemd-networkd` or Netplan). After rebooting, run
+> `ip addr show dev lo | grep 10.0.0.1` and re-run `sudo ip addr add 10.0.0.1/32 dev lo` if missing.
 
 Now create the self-signed TLS certificate (matching `pg.wrenly.internal` and `10.0.0.1`), set
 `postgres:17` UID `999` ownership on `server.key`, and start the isolated database container on
@@ -118,22 +140,35 @@ docker run -d --name wrenly-eval-app-pg \
   -c ssl_key_file=/certs/server.key
 ```
 
+Verify SSH reachability and the TLS container before moving to `.env`:
+
+```bash
+ssh-keyscan -t ed25519 10.0.0.1
+ssh -i .local/prod-pg/ssh/id_ed25519 "$USER@10.0.0.1" "wrenly-runtime-host" </dev/null || true
+docker ps --filter name=wrenly-eval-app-pg
+```
+
 > If you already run a separate private PostgreSQL 17 instance with TLS, skip Step 3 and supply
 > its private DNS hostname, port, admin credentials, and CA certificate in Step 5. Never target
 > Wrenly's own control database.
 
-## Step 4 · Enable flags in `.env`
+## Step 4 · Enable flags and verify pinned images in `.env`
 
-Add these flags to your root `.env` and restart Wrenly (`bun dev` or `bunx @wrenly/cli stop && bunx @wrenly/cli start`):
+Ensure your root `.env` contains all required feature flags **plus** the three pinned image variables printed in Step 1, then restart Wrenly (`bun dev` or `bunx @wrenly/cli stop --yes && bunx @wrenly/cli start --yes`):
 
 ```dotenv
 WRENLY_PREVIEW_ENABLED=true
 WRENLY_APP_DATABASES_ENABLED=true
 WRENLY_PUBLISHING_ENABLED=true
 WRENLY_PRODUCTION_DATABASES_ENABLED=true
+
+# Printed by: bun run prepare-production-images --confirm-private-upload
+WRENLY_PRODUCTION_BROKER_IMAGE_ID=sha256:...
+WRENLY_PRODUCTION_INGRESS_IMAGE_ID=sha256:...
+WRENLY_PRODUCTION_INGRESS_IMAGE=127.0.0.1:5001/wrenly/deployment-ingress-...@sha256:...
 ```
 
-## Step 5 · Register the server and host in Settings → Connections
+## Step 5 · Register the server, host, and Coolify Wildcard Domain
 
 Sign in as the instance owner and open **Settings → Connections → Publishing & Deploy**:
 
@@ -142,16 +177,20 @@ Sign in as the instance owner and open **Settings → Connections → Publishing
    - **Port:** `5434` (the host port mapped to PostgreSQL's internal `5432`)
    - **Maintenance database:** `postgres`
    - **Management role / password:** `wrenly_admin` and the password set in Step 3
-   - **Certificate authority:** contents of `.local/prod-pg/certs/server.crt`
+   - **Certificate authority:** full PEM contents of `.local/prod-pg/certs/server.crt`
    - Check the confirmation box, click **Save and check connection**, and wait for **Verified**.
 2. **Deployment host (Coolify server):**
    - **Private deployment hostname:** `host.docker.internal` (or `host.wrenly.internal` — must match the Coolify server address in Coolify)
    - **Port:** `22`
    - **Coolify server ID:** your `WRENLY_COOLIFY_SERVER_UUID`
-   - **SSH user:** your local Linux account with Docker permissions
-   - **Verified Ed25519 host public key:** first `ssh-ed25519 AAAA...` key printed by `ssh-keyscan -t ed25519 10.0.0.1`
-   - **OpenSSH private key:** private key whose `.pub` counterpart is in `~/.ssh/authorized_keys` on that host
+   - **SSH user:** your local Linux username (`echo "$USER"`) with Docker permissions
+   - **Verified Ed25519 host public key:** exact `ssh-ed25519 AAAA...` line from `ssh-keyscan -t ed25519 10.0.0.1`
+   - **OpenSSH private key:** full contents of `.local/prod-pg/ssh/id_ed25519`
    - Check the confirmation box, click **Save and check connection**, and wait for **Verified**.
+3. **Configure Coolify Wildcard Domain and Docker Cleanup:**
+   - Open Coolify (`http://localhost:8000`) → **Servers → localhost → General**.
+   - Set **Wildcard Domain** to `http://localhost` for single-host local evaluation (or `https://apps.yourdomain.com` on a real server). New database-backed publications then request an automatic ingress domain automatically.
+   - Under **Servers → localhost → Docker Cleanup**, review scheduled cleanup so Coolify does not prune `wrenly/*` toolchain images between builds. If Coolify removes or untags `wrenly/deployment-ingress:1` (while `WRENLY_PRODUCTION_INGRESS_IMAGE_ID` is still present), restore the tag with `docker tag "$WRENLY_PRODUCTION_INGRESS_IMAGE_ID" wrenly/deployment-ingress:1` and rebuild any pruned toolchain images before restarting Wrenly.
 
 ## Step 6 · Verify end-to-end with an application
 
@@ -175,4 +214,43 @@ Sign in as the instance owner and open **Settings → Connections → Publishing
   Wrenly removes stale temporary containers, verifies existing Production tables over TLS, and
   avoids replaying unconfirmed SQL.
 - **Database schema version:** Ensure `bun run db:migrate` has been run in `packages/db`
-  (migrations `0048+` are required for Production runtime maintenance).
+  (migrations `0051+` are required for current startup).
+
+### Operator recovery commands
+
+Run these commands from your installation root so root `.env` settings are loaded:
+
+| Stuck stage | Command |
+| --- | --- |
+| Lost acknowledgement during setup (`volume`, `network`, `broker`, `service-create`, `service-start`) | `bun run reconcile-production-setup DEPLOYMENT_UUID --confirm-read-only-verification` |
+| Service never created in Coolify (`service-create`) | `bun run --cwd apps/api reconcile-absent-production-service DEPLOYMENT_UUID --confirm-remote-settled-and-service-absent` |
+| Stopped application during startup (`service-start`) | `bun run --cwd apps/api reconcile-stopped-production-startup DEPLOYMENT_UUID --confirm-stopped-application-new-startup` |
+| Continue an inspected, verified publication | `bun run continue-production-publication DEPLOYMENT_UUID --confirm-continue-original-publication` |
+| Final `route-verify` check interrupted | `bun run reconcile-production-route DEPLOYMENT_UUID --confirm-read-only-verification` |
+| Retire a failed or stalled never-ready publication cleanly | `bun run retire-failed-production-publication DEPLOYMENT_UUID --confirm-retire-never-ready-publication REQUEST_UUID` |
+
+## Configure the published address
+
+A running Coolify service is not enough: Wrenly also checks the app's address and
+saved revision marker. New database-backed publications request a generated Coolify
+domain for ingress automatically. Its DNS must still reach the deployment server;
+a generated address does not configure a home router or make a laptop publicly reachable.
+
+For an existing publication created before automatic domains, configure the domain on the
+**ingress** component, which forwards HTTP to the isolated application. Do not put
+the domain on the **application** component.
+
+1. Open the publication's service in Coolify, then **Domains → Add domain**.
+2. Select **ingress** as the service application and port **3000**.
+3. For a single-computer evaluation, use HTTP and a local name such as
+   `team-roadmap.localhost`. This address works only on that computer. For a real
+   server, use a domain whose DNS points to that server and configure HTTPS.
+4. Save the domain. Apply the updated routing to the ingress component in Coolify;
+   restarting an unchanged container alone may not apply new routing labels.
+5. Open the address and confirm the app loads. If Wrenly already recorded an
+   interrupted publication, follow the publishing recovery guide before retrying.
+   Do not create another publication just to clear its status.
+
+Existing publications retain their saved configuration during recovery. The manual
+domain steps above apply to those services or to a custom address. PostgreSQL and
+SSH deployment-host connections are one-time instance configuration.

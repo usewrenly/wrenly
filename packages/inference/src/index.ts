@@ -27,6 +27,8 @@ export {
   resolveLocalCliBinary,
   discoverLocalCliModels,
   discoverLocalCliModelDetails,
+  parseAgyModelsOutput,
+  parseAgyStreamJsonOutput,
   probeLocalCli,
   createCliInferenceFetch,
   type LocalCliTool,

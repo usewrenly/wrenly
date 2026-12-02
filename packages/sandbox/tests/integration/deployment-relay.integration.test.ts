@@ -1,3 +1,4 @@
+import { encodeProductionSettings } from "../../src/deployment-runtime/settings-frame";
 /** Opt-in local Docker acceptance; all containers and volumes are disposable and labelled by this test. */
 import { expect, test } from "bun:test";
 import Docker from "dockerode";
@@ -176,8 +177,8 @@ native(
         Cmd: [],
         User: "0:0",
         OpenStdin: true,
-        StdinOnce: true,
-        AttachStdin: true,
+        StdinOnce: false,
+        AttachStdin: false,
         Labels: labels,
         HostConfig: {
           NetworkMode: "none",
@@ -193,6 +194,10 @@ native(
         },
       });
       await container.start();
+      const marker = Bun.spawn(["docker", "exec", container.id, "cat", "/run/wrenly-bootstrap/state"], { stdout: "pipe", stderr: "ignore" });
+      await marker.exited;
+      const initialMarker = await new Response(marker.stdout).text();
+      if (initialMarker !== "waiting") throw new Error(`Unexpected fixture marker: ${initialMarker}`);
       attached = Bun.spawn(
         [
           "docker",
@@ -212,7 +217,7 @@ native(
       )
         throw new Error("Fixture attach unavailable.");
       attached.stdin.write(
-        JSON.stringify({
+        encodeProductionSettings({
           version: 1,
           framework: "nextjs",
           resourceId: id,
@@ -223,7 +228,6 @@ native(
           appKey: null,
         }),
       );
-      attached.stdin.end();
       const reader = attached.stdout.getReader();
       let output = "";
       const deadline = setTimeout(() => {
@@ -240,6 +244,13 @@ native(
       } finally {
         clearTimeout(deadline);
         reader.releaseLock();
+      }
+      if (!output.includes("WRENLY_PRODUCTION_APPLICATION_READY_V1")) {
+        const state = await container.inspect();
+        const marker = Bun.spawn(["docker", "exec", container.id, "cat", "/run/wrenly-bootstrap/state"], { stdout: "pipe", stderr: "ignore" });
+        await marker.exited;
+        const currentMarker = await new Response(marker.stdout).text();
+        throw new Error(`Guardian fixture did not become ready (running=${state.State.Running}, exit=${state.State.ExitCode}, marker=${currentMarker}).`);
       }
       expect(output).toContain("WRENLY_PRODUCTION_APPLICATION_READY_V1");
       const facts = await container.inspect();
@@ -261,7 +272,7 @@ native(
         ],
         { stdin: "pipe", stdout: "ignore", stderr: "ignore" },
       );
-      rejected.stdin.write("{}");
+      rejected.stdin.write("{}\n");
       rejected.stdin.end();
       await rejected.exited;
       const restarted = await container.wait();

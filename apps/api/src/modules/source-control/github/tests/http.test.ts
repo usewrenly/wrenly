@@ -213,3 +213,47 @@ test("timed-out GitHub reads return HTTP 504 with actionable directory guidance"
   expect(body.error).toContain("timed out");
   expect(body.error).toContain("Application directory");
 });
+
+test("bind review and branch listing endpoints enforce auth, origin and forward queries cleanly", async () => {
+  const f = fixture();
+  f.service.prepareBind = async (_principal, input) => {
+    f.calls.push("prepareBind");
+    return input;
+  };
+  f.service.branches = async (_principal, repositoryId) => {
+    f.calls.push(`branches:${repositoryId}`);
+    return { defaultBranch: "main", branches: ["main", "dev-01"], empty: false };
+  };
+
+  expect(
+    (await f.handlers.prepareBind!(start("https://evil.example", {}))).status,
+  ).toBe(403);
+  expect(f.calls).toEqual([]);
+
+  const bindOk = await f.handlers.prepareBind!(
+    start("https://instance.example", {
+      repositoryId: "12",
+      ref: "main",
+      stack: "laravel",
+    }),
+  );
+  expect(bindOk.status).toBe(200);
+
+  const branchesRes = await f.handlers.branches!(
+    new Request("https://instance.example/api/source/github/branches?repositoryId=12", {
+      headers: { authorization: "owner" },
+    }),
+  );
+  expect(branchesRes.status).toBe(200);
+  expect(await branchesRes.json()).toEqual({
+    defaultBranch: "main",
+    branches: ["main", "dev-01"],
+    empty: false,
+  });
+
+  const unauthBranches = await fixture(false).handlers.branches!(
+    new Request("https://instance.example/api/source/github/branches?repositoryId=12"),
+  );
+  expect(unauthBranches.status).toBe(401);
+  expect(f.calls).toEqual(["prepareBind", "branches:12"]);
+});
