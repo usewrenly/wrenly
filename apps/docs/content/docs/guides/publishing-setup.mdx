@@ -101,8 +101,11 @@ WRENLY_REGISTRY_PASSWORD=PASTE_YOUR_REGISTRY_PASSWORD
 2. Create a project (for example `wrenly-apps`) with a `production` environment and copy its
    **Project UUID** from the Coolify project URL or settings.
 3. Open **Servers**, select the target server (typically `localhost`), and copy its **Server UUID**.
-4. Open **Keys & Tokens → API tokens** and create a token with read/write permissions.
-5. Add the Coolify configuration to your root `.env`:
+4. In **Servers → localhost → General → Wildcard Domain**, configure automatic ingress domains:
+   - **Single-host local evaluation:** set **Wildcard Domain** to `http://localhost` so Coolify assigns generated local domains such as `http://<app-slug>.localhost` without router or DNS changes.
+   - **Public or remote server:** set **Wildcard Domain** to `https://apps.yourdomain.com` with wildcard DNS (`*.apps.yourdomain.com`) pointing to that server.
+5. Open **Keys & Tokens → API tokens** and create a token with read/write permissions.
+6. Add the Coolify configuration to your root `.env`:
 
 ```dotenv
 WRENLY_COOLIFY_API_URL=http://127.0.0.1:8000/api/v1
@@ -112,12 +115,20 @@ WRENLY_COOLIFY_SERVER_UUID=PASTE_SERVER_UUID
 WRENLY_COOLIFY_ENVIRONMENT=production
 ```
 
-6. Authenticate Docker on the deployment host against the local registry so Coolify can pull
-   promoted images:
+7. Authenticate Docker on the deployment host against the local registry so Coolify can pull
+   promoted images (run with the same Docker daemon context that Coolify uses):
 
 ```bash
 docker login 127.0.0.1:5001
 ```
+
+<Callout title="Protect locally built images from Coolify Docker Cleanup">
+Coolify runs a scheduled **Docker Cleanup** maintenance job (under **Servers → localhost → Docker Cleanup**)
+that prunes unused Docker images by default. Because Wrenly's local toolchain images (`wrenly/laravel-runtime:13-php8.4`,
+`wrenly/database-socket:1`, `wrenly/database-socket:2`, `wrenly/deployment-ingress:1`, `wrenly/framework-inspection-*`,
+and `wrenly/transcription-runtime:1`) may be temporarily idle between builds, scheduled pruning can delete or untag them.
+Disable unused-image pruning in Coolify's server settings or rebuild/retag the missing toolchain images if cleanup removes them.
+</Callout>
 
 ## Step 4 · Verify the deployment encryption key and enable publishing
 
