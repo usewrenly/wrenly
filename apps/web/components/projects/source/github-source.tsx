@@ -1,10 +1,17 @@
 "use client";
 /** Owner source controls preserve one reviewed request across lost acknowledgements. */
-import { useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, Search, ChevronDown, Check } from "lucide-react";
+import {
+  AlertTriangle,
+  Search,
+  ChevronDown,
+  Check,
+  GitBranch,
+  Plus,
+} from "lucide-react";
 import { z } from "zod";
 import { authClient } from "@/lib/auth/auth-client";
 import { apiFetch } from "@/lib/api";
@@ -25,11 +32,53 @@ const RiskFlag = z.object({
   paths: z.array(z.string()),
 });
 const Repository = z.object({
+  id: z.string().optional(),
   owner: z.string().regex(/^[A-Za-z0-9_.-]+$/),
   name: z.string().regex(/^[A-Za-z0-9_.-]+$/),
   riskAcknowledged: z.boolean().optional(),
   riskFlags: z.array(RiskFlag).optional(),
 });
+const BranchesResponse = z.object({
+  defaultBranch: z.string().nullable(),
+  branches: z.array(z.string()),
+  empty: z.boolean(),
+});
+const COMMIT_SHA_PATTERN = /^[a-f0-9]{40}$/i;
+function isCreatableBranchName(
+  candidate: string,
+  existing: readonly string[],
+  defaultBranch: string | null,
+): boolean {
+  const value = candidate.trim();
+  if (
+    !value ||
+    value.length > 120 ||
+    existing.includes(value) ||
+    value === defaultBranch ||
+    COMMIT_SHA_PATTERN.test(value) ||
+    /^(?:main|master|head)$/i.test(value) ||
+    value.startsWith("refs/") ||
+    !/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(value) ||
+    value.includes("..") ||
+    value.includes("//") ||
+    value.includes("@{") ||
+    value.endsWith("/") ||
+    value.endsWith(".") ||
+    value.endsWith(".lock") ||
+    value
+      .split("/")
+      .some(
+        (segment) =>
+          !segment ||
+          segment.startsWith(".") ||
+          segment.endsWith(".") ||
+          segment.endsWith(".lock"),
+      )
+  ) {
+    return false;
+  }
+  return true;
+}
 const Status = z.object({
   project: z.object({
     id: z.uuid(),
@@ -151,7 +200,17 @@ function SourceFlow({
       Array<{ id: string; owner: string; name: string }>
     >([]),
     [repositoryId, setRepositoryId] = useState(""),
-    [ref, setRef] = useState("main");
+    [ref, setRef] = useState("");
+  const [branches, setBranches] = useState<string[]>([]),
+    [defaultBranch, setDefaultBranch] = useState<string | null>(null),
+    [repoEmpty, setRepoEmpty] = useState(false),
+    [branchesLoading, setBranchesLoading] = useState(false),
+    [baselineOpen, setBaselineOpen] = useState(false),
+    [baselineSearch, setBaselineSearch] = useState(""),
+    [pushBranchOpen, setPushBranchOpen] = useState(false),
+    [plannedBranch, setPlannedBranch] = useState<string | null>(null);
+  const autoLoadedRepos = useRef(false);
+  const loadedOriginRepoId = useRef<string | null>(null);
   const [bindingReview, setBindingReview] = useState<{
     reviewId: string;
     commitId: string;
@@ -182,6 +241,90 @@ function SourceFlow({
         ? 2000
         : false,
   });
+  const loadBranches = useCallback(
+    async (
+      targetRepoId: string,
+      applyDefaultBaseline: boolean,
+    ): Promise<void> => {
+      if (!targetRepoId) return;
+      setBranchesLoading(true);
+      try {
+        const result = BranchesResponse.parse(
+          await read(
+            await apiFetch(
+              `/api/source/github/branches?repositoryId=${encodeURIComponent(targetRepoId)}`,
+              { signal: AbortSignal.timeout(20000) },
+            ),
+          ),
+        );
+        setBranches(result.branches);
+        setDefaultBranch(result.defaultBranch);
+        setRepoEmpty(result.empty);
+        if (applyDefaultBaseline) {
+          setRef(result.defaultBranch ?? result.branches[0] ?? "");
+        }
+      } catch (failure) {
+        setBranches([]);
+        setDefaultBranch(null);
+        setRepoEmpty(false);
+        setError(
+          failure instanceof Error
+            ? failure.message
+            : "Branches could not be loaded for this repository.",
+        );
+      } finally {
+        setBranchesLoading(false);
+      }
+    },
+    [],
+  );
+  useEffect(() => {
+    if (
+      !open ||
+      status.isPending ||
+      !status.data ||
+      status.data.origin ||
+      repositories.length > 0 ||
+      autoLoadedRepos.current
+    ) {
+      return;
+    }
+    autoLoadedRepos.current = true;
+    void (async () => {
+      try {
+        const result = z
+          .object({
+            repositories: z
+              .array(
+                z.object({
+                  id: z.string(),
+                  owner: z.string(),
+                  name: z.string(),
+                }),
+              )
+              .max(200),
+          })
+          .parse(
+            await read(
+              await apiFetch("/api/source/github/repositories", {
+                signal: AbortSignal.timeout(35000),
+              }),
+            ),
+          );
+        setRepositories(result.repositories);
+      } catch {
+        // Explicit "Load repositories" surfaces connection/permission errors when clicked.
+      }
+    })();
+  }, [open, status.isPending, status.data, repositories.length]);
+  useEffect(() => {
+    const originRepoId = status.data?.origin?.repository.id;
+    if (!open || !originRepoId || loadedOriginRepoId.current === originRepoId) {
+      return;
+    }
+    loadedOriginRepoId.current = originRepoId;
+    void loadBranches(originRepoId, false);
+  }, [open, status.data?.origin?.repository.id, loadBranches]);
   async function act(run: () => Promise<void>): Promise<void> {
     if (locked.current) return;
     locked.current = true;
@@ -206,7 +349,7 @@ function SourceFlow({
     await act(async () => {
       if (!status.data) return;
       const raw = await post(
-        "/api/source/github/import/review",
+        "/api/source/github/bind/review",
         { repositoryId, ref, stack: status.data.project.stack },
         70000,
       );
@@ -246,7 +389,7 @@ function SourceFlow({
           projectId,
           buildId,
           expectedRevision: status.data.project.revision,
-          branch,
+          branch: branch.trim(),
         }),
       );
       command.current = {
@@ -533,6 +676,10 @@ function SourceFlow({
                                     onClick={() => {
                                       setRepositoryId(repo.id);
                                       setRepositoryOpen(false);
+                                      setBaselineOpen(false);
+                                      setBaselineSearch("");
+                                      setPlannedBranch(null);
+                                      void loadBranches(repo.id, true);
                                     }}
                                   >
                                     <span className={styles.repoOptionLeft}>
@@ -569,17 +716,226 @@ function SourceFlow({
                           </div>
                         )}
                       </div>
-                      <label className="block text-sm space-y-2">
-                        Baseline branch or commit
-                        <Input
-                          value={ref}
-                          onChange={(event) => setRef(event.target.value)}
-                          maxLength={120}
-                          disabled={busy}
-                        />
-                      </label>
+                      <div className="relative space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-sm font-medium">
+                            Baseline branch or commit
+                          </p>
+                          {repositoryId && (
+                            <button
+                              type="button"
+                              className="text-xs text-muted-foreground underline disabled:opacity-50"
+                              disabled={busy || branchesLoading}
+                              onClick={() =>
+                                void loadBranches(repositoryId, false)
+                              }
+                            >
+                              {branchesLoading
+                                ? "Loading branches…"
+                                : "Refresh branches"}
+                            </button>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          className={styles.repoTrigger}
+                          aria-expanded={baselineOpen}
+                          aria-haspopup="listbox"
+                          disabled={busy || !repositoryId}
+                          onClick={() => setBaselineOpen((value) => !value)}
+                        >
+                          <span className={styles.repoTriggerMain}>
+                            <GitBranch size={15} aria-hidden="true" />
+                            <span>
+                              {branchesLoading
+                                ? "Loading branches…"
+                                : ref
+                                  ? COMMIT_SHA_PATTERN.test(ref)
+                                    ? `Commit ${ref.slice(0, 8)}`
+                                    : ref
+                                  : repoEmpty
+                                    ? "Repository has no commits yet"
+                                    : "Select or search branches…"}
+                            </span>
+                          </span>
+                          <span className={styles.repoTriggerMeta}>
+                            {ref && ref === defaultBranch && (
+                              <span className={styles.sizeBadge}>default</span>
+                            )}
+                            <ChevronDown size={15} aria-hidden="true" />
+                          </span>
+                        </button>
+                        {baselineOpen && (
+                          <div className={styles.repoMenu}>
+                            <div className={styles.repoSearchWrap}>
+                              <Search size={14} aria-hidden="true" />
+                              <input
+                                type="search"
+                                autoFocus
+                                className={styles.repoSearchInput}
+                                aria-label="Search or enter branch or commit SHA"
+                                placeholder="Search branches, paste commit SHA, or type a new push branch…"
+                                value={baselineSearch}
+                                maxLength={120}
+                                onChange={(event) =>
+                                  setBaselineSearch(event.target.value)
+                                }
+                                onKeyDown={(event) => {
+                                  if (event.key === "Escape") {
+                                    setBaselineOpen(false);
+                                  }
+                                }}
+                              />
+                            </div>
+                            <div
+                              className={styles.repoList}
+                              role="listbox"
+                              aria-label="Baseline branches"
+                            >
+                              {branches
+                                .filter((item) =>
+                                  item
+                                    .toLowerCase()
+                                    .includes(
+                                      baselineSearch.trim().toLowerCase(),
+                                    ),
+                                )
+                                .map((item) => (
+                                  <button
+                                    type="button"
+                                    key={item}
+                                    role="option"
+                                    aria-selected={item === ref}
+                                    className={styles.repoOption}
+                                    onClick={() => {
+                                      setRef(item);
+                                      setPlannedBranch(null);
+                                      setBaselineSearch("");
+                                      setBaselineOpen(false);
+                                    }}
+                                  >
+                                    <span className={styles.repoOptionLeft}>
+                                      <GitBranch size={14} aria-hidden="true" />
+                                      <span className={styles.repoOptionName}>
+                                        {item}
+                                      </span>
+                                    </span>
+                                    <span className={styles.repoOptionRight}>
+                                      {item === defaultBranch && (
+                                        <span className={styles.sizeBadge}>
+                                          default
+                                        </span>
+                                      )}
+                                      {item === ref && (
+                                        <Check size={14} aria-hidden="true" />
+                                      )}
+                                    </span>
+                                  </button>
+                                ))}
+                              {COMMIT_SHA_PATTERN.test(
+                                baselineSearch.trim(),
+                              ) && (
+                                <button
+                                  type="button"
+                                  role="option"
+                                  aria-selected={baselineSearch.trim() === ref}
+                                  className={styles.repoOption}
+                                  onClick={() => {
+                                    setRef(baselineSearch.trim());
+                                    setPlannedBranch(null);
+                                    setBaselineSearch("");
+                                    setBaselineOpen(false);
+                                  }}
+                                >
+                                  <span className={styles.repoOptionLeft}>
+                                    <GitBranch size={14} aria-hidden="true" />
+                                    <span>
+                                      Use commit{" "}
+                                      <code>
+                                        {baselineSearch.trim().slice(0, 8)}
+                                      </code>
+                                    </span>
+                                  </span>
+                                </button>
+                              )}
+                              {(() => {
+                                const typed = baselineSearch.trim();
+                                const baseForCreate =
+                                  ref || defaultBranch || branches[0] || "";
+                                if (
+                                  !baseForCreate ||
+                                  !isCreatableBranchName(
+                                    typed,
+                                    branches,
+                                    defaultBranch,
+                                  )
+                                ) {
+                                  return null;
+                                }
+                                return (
+                                  <button
+                                    type="button"
+                                    role="option"
+                                    aria-selected={plannedBranch === typed}
+                                    className={styles.repoOption}
+                                    onClick={() => {
+                                      setRef(baseForCreate);
+                                      setBranch(typed);
+                                      setPlannedBranch(typed);
+                                      setBaselineSearch("");
+                                      setBaselineOpen(false);
+                                    }}
+                                  >
+                                    <span className={styles.repoOptionLeft}>
+                                      <Plus size={14} aria-hidden="true" />
+                                      <span>
+                                        Create branch{" "}
+                                        <strong>{typed}</strong> on push (from{" "}
+                                        <code>{baseForCreate}</code>)
+                                      </span>
+                                    </span>
+                                  </button>
+                                );
+                              })()}
+                              {branches.filter((item) =>
+                                item
+                                  .toLowerCase()
+                                  .includes(
+                                    baselineSearch.trim().toLowerCase(),
+                                  ),
+                              ).length === 0 &&
+                                !COMMIT_SHA_PATTERN.test(
+                                  baselineSearch.trim(),
+                                ) && (
+                                  <p className={styles.repoEmpty}>
+                                    {repoEmpty
+                                      ? "This repository has no commits yet. Initialize it with a README on GitHub first, then refresh."
+                                      : "No matching branches found."}
+                                  </p>
+                                )}
+                            </div>
+                          </div>
+                        )}
+                        {repoEmpty ? (
+                          <p className="text-xs text-muted-foreground">
+                            This repository has no commits yet. Add a README on
+                            GitHub first, then click Refresh branches.
+                          </p>
+                        ) : plannedBranch ? (
+                          <p className="text-xs text-muted-foreground">
+                            Baseline: <code>{ref}</code> · Push will create new
+                            branch <code>{plannedBranch}</code>.
+                          </p>
+                        ) : (
+                          <p className="text-xs text-muted-foreground">
+                            Choose an existing branch as the baseline commit;
+                            Wrenly pushes changes to a new branch without
+                            overwriting existing branches.
+                          </p>
+                        )}
+                      </div>
                       <Button
-                        disabled={busy || !repositoryId || !ref}
+                        disabled={busy || !repositoryId || !ref || repoEmpty}
                         onClick={() => void prepareBinding()}
                       >
                         Review repository connection
@@ -662,18 +1018,162 @@ function SourceFlow({
                   </section>
                 ) : (
                   <section className="space-y-3">
-                    <label className="block text-sm space-y-2">
-                      New branch
-                      <Input
-                        value={branch}
-                        onChange={(event) => setBranch(event.target.value)}
-                        maxLength={120}
-                        disabled={busy || pending}
-                      />
-                    </label>
+                    <div className="relative space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <label
+                          htmlFor="wrenly-push-branch"
+                          className="text-sm font-medium"
+                        >
+                          Target branch
+                        </label>
+                        {status.data.origin?.repository.id && (
+                          <button
+                            type="button"
+                            className="text-xs text-muted-foreground underline disabled:opacity-50"
+                            disabled={busy || pending || branchesLoading}
+                            onClick={() =>
+                              void loadBranches(
+                                status.data!.origin!.repository.id!,
+                                false,
+                              )
+                            }
+                          >
+                            {branchesLoading
+                              ? "Checking branches…"
+                              : "Refresh branches"}
+                          </button>
+                        )}
+                      </div>
+                      <div className="relative flex items-center">
+                        <Input
+                          id="wrenly-push-branch"
+                          value={branch}
+                          placeholder="Search or enter a new branch name (e.g. dev-01)…"
+                          onFocus={() => setPushBranchOpen(true)}
+                          onChange={(event) => {
+                            setBranch(event.target.value);
+                            setPushBranchOpen(true);
+                          }}
+                          onKeyDown={(event) => {
+                            if (event.key === "Escape") {
+                              setPushBranchOpen(false);
+                            }
+                          }}
+                          maxLength={120}
+                          disabled={busy || pending}
+                        />
+                        <button
+                          type="button"
+                          aria-label="Toggle branch list"
+                          aria-expanded={pushBranchOpen}
+                          className="absolute right-2.5 text-muted-foreground hover:text-foreground disabled:opacity-50"
+                          disabled={busy || pending}
+                          onClick={() => setPushBranchOpen((value) => !value)}
+                        >
+                          <ChevronDown size={15} aria-hidden="true" />
+                        </button>
+                      </div>
+                      {pushBranchOpen && (
+                        <div className={styles.repoMenu}>
+                          <div
+                            className={styles.repoList}
+                            role="listbox"
+                            aria-label="Repository branches"
+                          >
+                            {isCreatableBranchName(
+                              branch,
+                              branches,
+                              defaultBranch,
+                            ) && (
+                              <button
+                                type="button"
+                                role="option"
+                                aria-selected={true}
+                                className={styles.repoOption}
+                                onClick={() => {
+                                  setBranch(branch.trim());
+                                  setPushBranchOpen(false);
+                                }}
+                              >
+                                <span className={styles.repoOptionLeft}>
+                                  <Plus size={14} aria-hidden="true" />
+                                  <span>
+                                    Create new branch{" "}
+                                    <strong>{branch.trim()}</strong>
+                                  </span>
+                                </span>
+                                <span className={styles.sizeBadge}>new</span>
+                              </button>
+                            )}
+                            {branches
+                              .filter((item) =>
+                                item
+                                  .toLowerCase()
+                                  .includes(branch.trim().toLowerCase()),
+                              )
+                              .map((item) => (
+                                <button
+                                  type="button"
+                                  key={item}
+                                  disabled
+                                  className={`${styles.repoOption} opacity-60 cursor-not-allowed`}
+                                >
+                                  <span className={styles.repoOptionLeft}>
+                                    <GitBranch size={14} aria-hidden="true" />
+                                    <span className={styles.repoOptionName}>
+                                      {item}
+                                    </span>
+                                  </span>
+                                  <span className={styles.sizeBadge}>
+                                    {item === defaultBranch
+                                      ? "default"
+                                      : "exists"}
+                                  </span>
+                                </button>
+                              ))}
+                            {!isCreatableBranchName(
+                              branch,
+                              branches,
+                              defaultBranch,
+                            ) &&
+                              branches.filter((item) =>
+                                item
+                                  .toLowerCase()
+                                  .includes(branch.trim().toLowerCase()),
+                              ).length === 0 && (
+                                <p className={styles.repoEmpty}>
+                                  Enter a valid new branch name (not main or
+                                  master).
+                                </p>
+                              )}
+                          </div>
+                        </div>
+                      )}
+                      {branches.includes(branch.trim()) && (
+                        <p className="text-xs text-muted-foreground">
+                          <code>{branch.trim()}</code> already exists on GitHub
+                          — type a new branch name to create it safely.
+                        </p>
+                      )}
+                      {!branches.includes(branch.trim()) && (
+                        <p className="text-xs text-muted-foreground">
+                          Pick or type a new branch name (for example{" "}
+                          <code>dev-01</code> or <code>wrenly/...</code>); it
+                          will be created on push without overwriting existing
+                          branches.
+                        </p>
+                      )}
+                    </div>
                     <Button
-                      disabled={busy || pending}
-                      onClick={() => void preparePush()}
+                      disabled={
+                        busy ||
+                        pending ||
+                        !isCreatableBranchName(branch, branches, defaultBranch)
+                      }
+                      onClick={() => {
+                        setPushBranchOpen(false);
+                        void preparePush();
+                      }}
                     >
                       Review selected revision
                     </Button>

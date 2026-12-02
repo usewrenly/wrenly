@@ -208,6 +208,7 @@ export async function bindSourceRepository(
         409,
         "This repository review has already been used.",
       );
+    const { bindOnly: _bindOnly, ...cleanRepository } = review.repository;
     await tx.insert(sourceProjectOrigins).values({
       projectId: project.id,
       userId: principal.userId,
@@ -215,7 +216,7 @@ export async function bindSourceRepository(
       requestIdentity: identity,
       reviewId: review.id,
       buildId: input.buildId,
-      repository: review.repository,
+      repository: cleanRepository,
       commitId: review.commitId,
       treeId: review.treeId,
       applicationRoot: review.applicationRoot,
@@ -288,7 +289,7 @@ export async function createSourcePushReview(
   } catch {
     throw new SourceConnectionError(
       400,
-      "Use a new branch under wrenly/, with letters, numbers, slashes, hyphens or underscores.",
+      "Choose a valid new branch name (not main or master), using letters, numbers, slashes, dots, hyphens or underscores.",
     );
   }
   return database.transaction(async (tx) => {
