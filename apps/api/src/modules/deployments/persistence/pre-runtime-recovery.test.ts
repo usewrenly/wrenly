@@ -33,6 +33,33 @@ test("Production source recovery rejects incomplete evidence and every possible 
     gitCommitSha: null,
   };
   expect(permitsPreRuntimeReconciliation(base)).toBe(true);
+  const creation = {
+    ...base,
+    mutationIntent: {
+      kind: "create_repository" as const,
+      operationId: crypto.randomUUID(),
+    },
+  };
+  expect(permitsPreRuntimeReconciliation(creation)).toBe(false);
+  expect(permitsPreRuntimeReconciliation(creation, true)).toBe(true);
+  expect(
+    permitsPreRuntimeReconciliation(
+      { ...creation, artifactImageId: "exists" },
+      true,
+    ),
+  ).toBe(false);
+  expect(
+    permitsPreRuntimeReconciliation(
+      {
+        ...creation,
+        mutationIntent: {
+          kind: "push_source",
+          operationId: crypto.randomUUID(),
+        },
+      },
+      true,
+    ),
+  ).toBe(false);
   for (const field of [
     "remoteDeploymentUuid",
     "artifactImageId",

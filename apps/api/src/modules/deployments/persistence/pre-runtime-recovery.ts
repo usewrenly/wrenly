@@ -16,7 +16,10 @@ type Evidence = Pick<
   | "gitCommitSha"
 >;
 /** The source error code alone is insufficient: every independent runtime/effect field must agree. */
-export function permitsPreRuntimeReconciliation(value: Evidence): boolean {
+export function permitsPreRuntimeReconciliation(
+  value: Evidence,
+  inspectInitialCreation = false,
+): boolean {
   if (!value.productionDatabaseBinding && !value.productionRuntimeJournal)
     return true;
   const journal = ProductionPublishingJournal.safeParse(
@@ -29,7 +32,9 @@ export function permitsPreRuntimeReconciliation(value: Evidence): boolean {
     journal.data.pending === null &&
     journal.data.completed.length === 0 &&
     value.errorCode === "SOURCE_SYNC_FAILED" &&
-    !value.mutationIntent &&
+    (!value.mutationIntent ||
+      (inspectInitialCreation &&
+        value.mutationIntent.kind === "create_repository")) &&
     !value.remoteDeploymentUuid &&
     !value.artifactImageId &&
     !value.registryDigest &&

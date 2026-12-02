@@ -84,3 +84,19 @@ and original saved effect. It takes a fresh verification lease under the publish
 kernel lock, preserves every original receipt and performs no remote mutation.
 Earlier unknown effects remain blocked. See the public publishing-operations guide
 for the command and its prerequisites.
+
+## Correct a missing organization before the first publication
+
+If the first attempt used an incorrect organization, correct
+`WRENLY_GIT_ORG` and its token in the root `.env`, then run from the installation root:
+
+```bash
+bun run reconcile-deployment DEPLOYMENT_UUID --confirm-remote-settled --replace-uncreated-organization CORRECT_ORGANIZATION
+```
+
+The token must provide Gitea administrator visibility for this exceptional recovery.
+The command verifies the old repository is absent with administrator visibility and refuses any existing
+publication resources. It preserves application data and publication history, and never
+starts publishing. Restart Wrenly to load the corrected configuration before explicitly
+clicking Publish again. Existing repositories require a separate migration; this command
+cannot move them.
