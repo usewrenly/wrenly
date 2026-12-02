@@ -180,7 +180,11 @@ Sign in as the instance owner and open **Settings → Connections → Publishing
 ## Configure the published address
 
 A running Coolify service is not enough: Wrenly also checks the app's address and
-saved revision marker. For database-backed publishing, configure the domain on the
+saved revision marker. New database-backed publications request a generated Coolify
+domain for ingress automatically. Its DNS must still reach the deployment server;
+a generated address does not configure a home router or make a laptop publicly reachable.
+
+For an existing publication created before automatic domains, configure the domain on the
 **ingress** component, which forwards HTTP to the isolated application. Do not put
 the domain on the **application** component.
 
@@ -195,6 +199,6 @@ the domain on the **application** component.
    interrupted publication, follow the publishing recovery guide before retrying.
    Do not create another publication just to clear its status.
 
-Automatic domain assignment for new database-backed publications is not currently
-implemented. This domain step is per published service; the PostgreSQL server and
+Existing publications retain their saved configuration during recovery. The manual
+domain steps above apply to those services or to a custom address. PostgreSQL and
 SSH deployment-host connections are one-time instance configuration.
