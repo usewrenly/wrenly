@@ -57,8 +57,7 @@ export async function discoverDatabaseRuntimeService(
       environment.project_id !== project.id ||
       environment.name !== placement.environmentName ||
       !record(server) ||
-      server.uuid !== placement.serverUuid ||
-      !databaseId(server.id)
+      server.uuid !== placement.serverUuid
     )
       throw new Error("Saved service placement could not be verified.");
     // Supported Coolify returns a complete team array; reject pagination/wrappers and ambiguous identities rather than infer absence.
@@ -84,6 +83,8 @@ export async function discoverDatabaseRuntimeService(
     const matches = services.filter(
       (row) => row.name === `wrenly-${expected.deploymentId}`,
     );
+    // Coolify may omit internal server IDs. UUID identity suffices to inspect
+    // an empty collection; acknowledging an existing service still needs its numeric placement.
     if (!matches.length) return null;
     if (matches.length !== 1) throw new Error("Ambiguous service identity.");
     const id: string = matches[0].uuid;
@@ -93,10 +94,23 @@ export async function discoverDatabaseRuntimeService(
       undefined,
       signal,
     );
+    // Recent Coolify omits the ID from /servers but includes an exact UUID/ID
+    // pair on the service. The local server legitimately uses numeric ID zero.
+    const embedded =
+      record(service) && record(service.server) ? service.server : null;
+    const serverId =
+      typeof server.id === "number"
+        ? server.id
+        : embedded?.uuid === placement.serverUuid
+          ? embedded.id
+          : undefined;
     if (
+      typeof serverId !== "number" ||
+      !Number.isSafeInteger(serverId) ||
+      serverId < 0 ||
       !record(service) ||
       service.uuid !== id ||
-      service.server_id !== server.id ||
+      service.server_id !== serverId ||
       service.environment_id !== environment.id ||
       service.deleted_at != null
     )

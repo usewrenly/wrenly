@@ -156,3 +156,60 @@ test("changed volume identities, extra secret fields and stale intents cannot cl
   expect(journal.completed).toHaveLength(0);
   expect(journal.pending).not.toBeNull();
 });
+
+test("absent-service history is preserved and cannot be reused as a new receipt", () => {
+  const saved = binding();
+  const effect = {
+    id: crypto.randomUUID(),
+    step: "service-create" as const,
+    claimToken: crypto.randomUUID(),
+    startedAt: new Date().toISOString(),
+  };
+  const history = [
+    {
+      effect,
+      recoveredAt: new Date().toISOString(),
+      previousProjectUuid: "old",
+      projectUuid: "new",
+    },
+  ];
+  const initial = {
+    version: 1 as const,
+    pending: null,
+    completed: [],
+    absentServiceRecoveries: history,
+  };
+  const started = beginProductionPublishingEffect(
+    saved,
+    initial,
+    crypto.randomUUID(),
+    new Date(),
+  );
+  const result = acknowledgeProductionPublishingEffect(
+    saved,
+    started,
+    {
+      effect: started.pending,
+      fact: {
+        step: "http-volume",
+        name: `wrenly-deployment-http-${saved.deploymentId}`,
+        createdAt: new Date().toISOString(),
+      },
+      completedAt: new Date().toISOString(),
+    },
+    started.pending!.claimToken,
+  );
+  expect(result.absentServiceRecoveries).toEqual(history);
+  expect(() =>
+    validateProductionPublishingJournal(saved, {
+      ...started,
+      pending: { ...started.pending, id: effect.id },
+    }),
+  ).toThrow();
+  expect(() =>
+    validateProductionPublishingJournal(saved, {
+      ...initial,
+      absentServiceRecoveries: [history[0], history[0]],
+    }),
+  ).toThrow();
+});

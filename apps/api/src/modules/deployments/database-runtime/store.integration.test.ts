@@ -2,7 +2,11 @@ import { createHash } from "node:crypto";
 import { createDatabaseRuntimeComposition } from "@wrenly/deploy";
 import { continueProductionPublication } from "../recovery/continue-production-publication";
 import { reconcileProductionSetup } from "../recovery/reconcile-production-setup";
-import { claimInterruptedProductionSetup } from "./store";
+import {
+  claimInterruptedProductionSetup,
+  releaseAbsentProductionService,
+  releaseStoppedProductionStartup,
+} from "./store";
 import { reconcileProductionRoute } from "../recovery/reconcile-production-route";
 import { parseApiEnvironment } from "../../../config/api-environment";
 import { loadProductionPublishingRuntimeSecrets } from "./secrets";
@@ -238,35 +242,47 @@ afterAll(async () => {
   await client.end({ timeout: 1 });
   if (directory) await rm(directory, { recursive: true, force: true });
 });
-check("publishing waits for a scheduler queue lock without losing its claim", async () => {
-  const schedulerClient = postgres(url!, { max: 1 });
-  const scheduler = drizzle(schedulerClient, { schema });
-  await database.insert(schema.conversationQueue).values({ id: 1 }).onConflictDoNothing();
-  const locked = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
-  let settled = false;
-  const holding = scheduler.transaction(async (tx) => {
-    await tx.select().from(schema.conversationQueue)
-      .where(eq(schema.conversationQueue.id, 1)).for("update");
-    locked.resolve();
-    await release.promise;
-  });
-  try {
-    await locked.promise;
-    const loading = loadProductionPublishingRuntime(database, claim)
-      .finally(() => { settled = true; });
-    // Give PostgreSQL time to reject NOWAIT; a waiting worker must remain pending.
-    await Bun.sleep(50);
-    expect(settled).toBe(false);
-    release.resolve();
-    await holding;
-    expect((await loading).binding.deploymentId).toBe(deploymentId);
-  } finally {
-    release.resolve();
-    await holding;
-    await schedulerClient.end({ timeout: 1 });
-  }
-});
+check(
+  "publishing waits for a scheduler queue lock without losing its claim",
+  async () => {
+    const schedulerClient = postgres(url!, { max: 1 });
+    const scheduler = drizzle(schedulerClient, { schema });
+    await database
+      .insert(schema.conversationQueue)
+      .values({ id: 1 })
+      .onConflictDoNothing();
+    const locked = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    let settled = false;
+    const holding = scheduler.transaction(async (tx) => {
+      await tx
+        .select()
+        .from(schema.conversationQueue)
+        .where(eq(schema.conversationQueue.id, 1))
+        .for("update");
+      locked.resolve();
+      await release.promise;
+    });
+    try {
+      await locked.promise;
+      const loading = loadProductionPublishingRuntime(database, claim).finally(
+        () => {
+          settled = true;
+        },
+      );
+      // Give PostgreSQL time to reject NOWAIT; a waiting worker must remain pending.
+      await Bun.sleep(50);
+      expect(settled).toBe(false);
+      release.resolve();
+      await holding;
+      expect((await loading).binding.deploymentId).toBe(deploymentId);
+    } finally {
+      release.resolve();
+      await holding;
+      await schedulerClient.end({ timeout: 1 });
+    }
+  },
+);
 check(
   "persisted intent survives failed acknowledgements and prevents remote replay",
   async () => {
@@ -1132,6 +1148,108 @@ check(
           productionDatabaseBinding: bound,
           productionRuntimeJournal: journal,
         });
+        if (index === 6) {
+          const recovered = await claimInterruptedProductionSetup(database, id);
+          await expect(
+            releaseStoppedProductionStartup(
+              database,
+              recovered,
+              crypto.randomUUID(),
+              "a".repeat(64),
+              `sha256:${"c".repeat(64)}`,
+            ),
+          ).rejects.toThrow("intent changed");
+          await releaseStoppedProductionStartup(
+            database,
+            recovered,
+            pending.id,
+            "a".repeat(64),
+            `sha256:${"c".repeat(64)}`,
+          );
+          const [released] = await database
+            .select()
+            .from(schema.deployments)
+            .where(eq(schema.deployments.id, id));
+          expect(released!.productionRuntimeJournal!.pending).toBeNull();
+          expect(released!.productionRuntimeJournal!.completed).toEqual(
+            journal.completed,
+          );
+          expect(
+            released!.productionRuntimeJournal!.startupRecoveries![0]!.effect,
+          ).toEqual(pending);
+          await expect(
+            releaseStoppedProductionStartup(
+              database,
+              recovered,
+              pending.id,
+              "a".repeat(64),
+              `sha256:${"c".repeat(64)}`,
+            ),
+          ).rejects.toThrow("intent changed");
+          await database
+            .update(schema.deployments)
+            .set({
+              status: "interrupted",
+              claimToken: null,
+              leaseExpiresAt: null,
+              productionRuntimeJournal: journal,
+            })
+            .where(eq(schema.deployments.id, id));
+        }
+        if (index === 4) {
+          const recovered = await claimInterruptedProductionSetup(database, id);
+          await expect(
+            releaseAbsentProductionService(
+              database,
+              recovered,
+              crypto.randomUUID(),
+              placement.coolifyProjectUuid,
+              "replacement",
+            ),
+          ).rejects.toThrow("intent changed");
+          await releaseAbsentProductionService(
+            database,
+            recovered,
+            pending.id,
+            placement.coolifyProjectUuid,
+            "replacement",
+          );
+          const [released] = await database
+            .select()
+            .from(schema.deployments)
+            .where(eq(schema.deployments.id, id));
+          expect(released!.productionRuntimeJournal!.pending).toBeNull();
+          expect(released!.productionRuntimeJournal!.completed).toEqual(
+            journal.completed,
+          );
+          expect(
+            released!.productionRuntimeJournal!.absentServiceRecoveries![0]!
+              .effect,
+          ).toEqual(pending);
+          await expect(
+            releaseAbsentProductionService(
+              database,
+              recovered,
+              pending.id,
+              placement.coolifyProjectUuid,
+              "replacement",
+            ),
+          ).rejects.toThrow("intent changed");
+          // Restore this fixture to exercise the independent existing-service inspector below.
+          await database
+            .update(schema.deployments)
+            .set({
+              status: "interrupted",
+              claimToken: null,
+              leaseExpiresAt: null,
+              productionRuntimeJournal: journal,
+            })
+            .where(eq(schema.deployments.id, id));
+          await database
+            .update(schema.deploymentResources)
+            .set({ coolifyProjectUuid: placement.coolifyProjectUuid })
+            .where(eq(schema.deploymentResources.projectId, projectId));
+        }
         await expect(
           reconcileProductionSetup(database, environment, id, async () => null),
         ).rejects.toThrow("Saved evidence is preserved");

@@ -52,6 +52,10 @@ export const ProductionPublishingEffect = z
     startedAt: z.iso.datetime(),
   })
   .strict();
+// Bound retained absence proofs so repeated recovery cannot grow the journal indefinitely.
+export const MAX_ABSENT_SERVICE_RECOVERIES = 8;
+export const SERVICE_CREATION_INDEX =
+  PRODUCTION_PUBLISHING_STEPS.indexOf("service-create");
 const Fact = z.discriminatedUnion("step", [
   z
     .object({
@@ -110,10 +114,39 @@ export const ProductionPublishingReceipt = z
     completedAt: z.iso.datetime(),
   })
   .strict();
+export const MAX_STARTUP_RECOVERIES = 8;
+export const APPLICATION_START_INDEX =
+  PRODUCTION_PUBLISHING_STEPS.indexOf("application-start");
 export const ProductionPublishingJournal = z
   .object({
     version: z.literal(1),
     pending: ProductionPublishingEffect.nullable(),
+    startupRecoveries: z
+      .array(
+        z
+          .object({
+            effect: ProductionPublishingEffect,
+            recoveredAt: z.iso.datetime(),
+            containerId: DockerId,
+            imageId: ImageId,
+          })
+          .strict(),
+      )
+      .max(MAX_STARTUP_RECOVERIES)
+      .optional(),
+    absentServiceRecoveries: z
+      .array(
+        z
+          .object({
+            effect: ProductionPublishingEffect,
+            recoveredAt: z.iso.datetime(),
+            previousProjectUuid: RemoteId,
+            projectUuid: RemoteId,
+          })
+          .strict(),
+      )
+      .max(MAX_ABSENT_SERVICE_RECOVERIES)
+      .optional(),
     completed: z
       .array(ProductionPublishingReceipt)
       .max(PRODUCTION_PUBLISHING_STEPS.length),
@@ -130,6 +163,27 @@ export function validateProductionPublishingJournal(
   const binding = ProductionPublishingBinding.parse(binding_),
     journal = ProductionPublishingJournal.parse(journal_);
   const ids = new Set<string>();
+  for (const recovery of journal.startupRecoveries ?? []) {
+    if (
+      recovery.effect.step !== "application-start" ||
+      ids.has(recovery.effect.id) ||
+      Date.parse(recovery.recoveredAt) <
+        Date.parse(recovery.effect.startedAt) ||
+      (journal.completed[4]?.fact.step === "service-create" &&
+        journal.completed[4].fact.appImageId !== recovery.imageId)
+    )
+      throw new Error("Invalid application startup recovery history.");
+    ids.add(recovery.effect.id);
+  }
+  for (const recovery of journal.absentServiceRecoveries ?? []) {
+    if (
+      recovery.effect.step !== "service-create" ||
+      ids.has(recovery.effect.id) ||
+      Date.parse(recovery.recoveredAt) < Date.parse(recovery.effect.startedAt)
+    )
+      throw new Error("Invalid absent service recovery history.");
+    ids.add(recovery.effect.id);
+  }
   for (let index = 0; index < journal.completed.length; index++) {
     const receipt = journal.completed[index]!;
     if (
@@ -237,7 +291,7 @@ export function acknowledgeProductionPublishingEffect(
       "Production publishing acknowledgement no longer owns its intent.",
     );
   return validateProductionPublishingJournal(binding, {
-    version: 1,
+    ...journal,
     pending: null,
     completed: [...journal.completed, receipt],
   });

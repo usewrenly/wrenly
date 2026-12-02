@@ -188,7 +188,24 @@ export async function inspectProductionStartEffect(
     )
       throw new Error("Original runtime is not running with verified policy.");
   };
-  valid(app, runtime.images.appImageId);
+  // An owner-reviewed stopped handoff permits a new attempt, never a successful
+  // acknowledgement of the old application-start. Its service and sockets still
+  // undergo the same independent checks before continuation.
+  const stoppedRecovery =
+    effect.step === "service-start" &&
+    !app.running &&
+    journal.startupRecoveries?.some(
+      (recovery) =>
+        recovery.containerId === app.containerId &&
+        recovery.imageId === app.imageId,
+    );
+  if (!stoppedRecovery) valid(app, runtime.images.appImageId);
+  else if (
+    app.nonce !== effect.id ||
+    app.dockerId !== b.dockerId ||
+    app.imageId !== runtime.images.appImageId
+  )
+    throw new Error("Stopped application identity changed.");
   if (effect.step === "service-start") {
     const ingress = ProductionRuntimeApplicationReply.parse(
       await send({
