@@ -1,9 +1,11 @@
 ---
 title: Generated-app databases
-description: Provision and inspect isolated PostgreSQL databases for Next.js and Laravel apps in Development.
+description: Provision and inspect isolated PostgreSQL databases for Next.js and Laravel apps, with separate Development and Production data.
 ---
 
-<StatusBadge state="development">Experimental · Development only</StatusBadge>
+Production requires the dedicated PostgreSQL server and deployment-host setup in the
+[Production database guide](/docs/guides/production-database-evaluation). Development and Production
+keep separate records; publishing does not copy your test data.
 
 Generated applications that store user accounts, notes, or records require an isolated database.
 Wrenly provisions a separate PostgreSQL **Development database** per project so generated apps
