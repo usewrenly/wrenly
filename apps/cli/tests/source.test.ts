@@ -138,6 +138,7 @@ test("inspection and dictation options enable Laravel, write env configuration, 
         laravel: false,
         inspection: true,
         dictation: true,
+        localCliProviders: true,
       },
       fixture.release,
       fixture.bytes,
@@ -146,9 +147,11 @@ test("inspection and dictation options enable Laravel, write env configuration, 
     expect(saved.inspection).toBe(true);
     expect(saved.laravel).toBe(true);
     expect(saved.dictation).toBe(true);
+    expect(saved.localCliProviders).toBe(true);
     const env = await readFile(join(directory, ".env"), "utf8");
     expect(env).toContain("WRENLY_FRAMEWORK_INSPECTION_ENABLED=true\n");
     expect(env).toContain("WRENLY_DICTATION_ENABLED=true\n");
+    expect(env).toContain("WRENLY_LOCAL_CLI_PROVIDERS_ENABLED=true\n");
     expect(env).toContain(
       `WRENLY_DICTATION_MODEL_PATH=${join(directory, ".wrenly", "speech", "ggml-base.bin")}\n`,
     );

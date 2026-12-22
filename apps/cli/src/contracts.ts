@@ -25,6 +25,7 @@ export interface Options {
   databases: boolean;
   inspection: boolean;
   dictation: boolean;
+  localCliProviders: boolean;
   preset?: InstallPreset;
 }
 export interface Check {

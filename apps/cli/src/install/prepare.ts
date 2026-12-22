@@ -25,6 +25,7 @@ export interface Settings {
   databases?: boolean;
   inspection?: boolean;
   dictation?: boolean;
+  localCliProviders?: boolean;
 }
 export function createState(settings: Settings, release: Release): State {
   return InstallationState.parse({
@@ -38,6 +39,7 @@ export function createState(settings: Settings, release: Release): State {
     databases: settings.databases ?? false,
     inspection: settings.inspection ?? false,
     dictation: settings.dictation ?? false,
+    localCliProviders: settings.localCliProviders ?? false,
     ...release,
     version: 1,
     id: crypto.randomUUID(),
@@ -143,7 +145,7 @@ export async function prepareInstallation(
       `WRENLY_WEB_URL=http://localhost:${state.webPort}`,
       "WRENLY_API_HOST=127.0.0.1",
       "# Allow installed host CLI model providers only after reviewing their access.",
-      "WRENLY_LOCAL_CLI_PROVIDERS_ENABLED=false",
+      `WRENLY_LOCAL_CLI_PROVIDERS_ENABLED=${state.localCliProviders}`,
       "# Model response deadline in seconds (30–600); independent of Docker builds.",
       "WRENLY_MODEL_TIMEOUT_SECONDS=180",
       `WRENLY_API_PORT=${state.apiPort}`,
