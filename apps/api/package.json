@@ -22,13 +22,13 @@
     "retire-failed-production-publication": "bun --no-env-file --env-file=../../.env src/modules/deployments/recovery/retire-failed-production-publication.ts"
   },
   "dependencies": {
-    "@better-auth/drizzle-adapter": "^1.7.7",
+    "@better-auth/drizzle-adapter": "^1.7.16",
     "@modelcontextprotocol/sdk": "^1.32.0",
     "@wrenly/db": "*",
     "@wrenly/deploy": "*",
     "@wrenly/inference": "*",
     "@wrenly/sandbox": "*",
-    "better-auth": "^1.7.7",
+    "better-auth": "^1.7.16",
     "drizzle-orm": "^0.45.3",
     "hono": "^4.13.13",
     "sharp": "0.35.5",
