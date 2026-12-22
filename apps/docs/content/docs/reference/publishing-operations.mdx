@@ -122,11 +122,11 @@ attention area. A successful latest attempt for the selected revision replaces i
 Publish action with access to the published app.
 
 Repository hosting, deployment and model tools are separate connection categories.
-Gitea and Coolify are the implemented publishing providers. GitHub/GitLab import and
-push, additional deployers and Figma/MCP tool connections are planned; the Connections
-page does not activate them. A GitHub MCP tool is not a replacement for a saved
-project repository connection. Current publishing is not yet selectable per project
-across arbitrary repository/deployment providers.
+Gitea and Coolify are the implemented publishing providers. GitHub repository import
+and reviewed branch push are available from the workspace; GitLab support, additional
+deployers, and Figma/MCP tool connections are planned. A GitHub MCP tool is not a
+replacement for a saved project repository connection. Current publishing is not yet
+selectable per project across arbitrary repository/deployment providers.
 
 ## Interrupted creation with no application in Coolify
 
@@ -153,7 +153,7 @@ TypeScript file directly from `apps/api` does not load that root configuration.
 
 ## Verify an interrupted Production database publication
 
-The experimental Production database path has a separate final route check. Coolify
+The Production database path has a separate final route check. Coolify
 calling a container healthy does not prove that the expected app version is reachable.
 If the saved publication completed its runtime steps and only the final route check
 was interrupted, fix the routing problem first, then run on the API host:
@@ -228,7 +228,7 @@ If only the final public route check was interrupted, use
 requires the expected app revision through its actual public URL; a healthy container
 alone does not establish that result.
 
-These commands cover publishing recovery in the experimental Production path.
+These commands cover publishing recovery in the Production database path.
 They do not resolve an interrupted database backup/migration or a maintenance attempt.
 
 ## Correct an organization before the first publication

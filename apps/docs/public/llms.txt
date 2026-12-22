@@ -1,0 +1,38 @@
+# Wrenly
+
+> An open-source (Apache-2.0), self-hosted, multistack AI app builder and team workspace. Run it on your own Linux/Docker server with `bunx @wrenly/cli`, bring your own models (Ollama, OpenAI-compatible APIs, or host CLI providers), keep Development and Production PostgreSQL strictly separated, and deploy verified containers to your own Coolify server.
+
+## Overview & Key Facts
+
+- **License:** Apache-2.0 (free, open source, zero telemetry, no external Wrenly account required)
+- **Supported stacks today:** Next.js 16 + Drizzle and Laravel 13 (FrankenPHP + PHP 8.4), extensible to more frameworks via MCP
+- **Planned stacks:** Vue.js and Django
+- **Quick start (Linux x86_64):** `bunx @wrenly/cli`
+- **Repository:** https://github.com/usewrenly/wrenly
+- **Website & Demos:** https://usewrenly.org/resources
+- **Full plain-text reference:** https://usewrenly.org/llms-full.txt
+
+## Video Walkthroughs
+
+- [Laravel 13 + Inertia React Walkthrough (Obsidian Notes, 2:48)](https://www.youtube.com/watch?v=1Ryu9YxgBYY): Design screenshot to isolated FrankenPHP + PHP 8.4 Docker build, Artisan migration rehearsal, and Coolify deploy.
+- [Next.js 16 + Drizzle Walkthrough (Folio Notes, 2:44)](https://www.youtube.com/watch?v=e5MazgLS7Ho): Single prompt to isolated Docker build, Dev/Prod PostgreSQL migration review, preview, and Coolify deploy.
+
+## Core Documentation
+
+- [Welcome to Wrenly](https://usewrenly.org/docs)
+- [Why Wrenly?](https://usewrenly.org/docs/why-wrenly)
+- [Capabilities & Roadmap](https://usewrenly.org/docs/roadmap)
+- [Guided CLI Installer](https://usewrenly.org/docs/guides/guided-installer)
+- [Manual Source Installation](https://usewrenly.org/docs/guides/installation)
+- [Models & Providers (Ollama, APIs, Local CLI)](https://usewrenly.org/docs/guides/model-provider-setup)
+- [Generated-App Databases (Development)](https://usewrenly.org/docs/guides/app-databases)
+- [Production Databases](https://usewrenly.org/docs/guides/production-database-evaluation)
+- [GitHub Import & Reviewed Branch Push](https://usewrenly.org/docs/guides/github)
+- [Local Previews](https://usewrenly.org/docs/guides/local-previews)
+- [Set Up Publishing (Gitea, Registry, Coolify)](https://usewrenly.org/docs/guides/publishing-setup)
+- [Official Framework Inspection (Laravel Boost & Next.js DevTools)](https://usewrenly.org/docs/guides/framework-inspection)
+- [Voice Dictation (Local Whisper)](https://usewrenly.org/docs/guides/voice-dictation)
+- [Project Skills](https://usewrenly.org/docs/guides/skills)
+- [Invitations & Team Access](https://usewrenly.org/docs/guides/invitations)
+- [How Wrenly Works (Architecture)](https://usewrenly.org/docs/architecture/overview)
+- [Build Lifecycle](https://usewrenly.org/docs/architecture/build-lifecycle)

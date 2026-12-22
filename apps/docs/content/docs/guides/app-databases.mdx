@@ -4,7 +4,7 @@ description: Provision and inspect isolated PostgreSQL databases for Next.js and
 ---
 
 Production requires the dedicated PostgreSQL server and deployment-host setup in the
-[Production database guide](/docs/guides/production-database-evaluation). Development and Production
+[Production databases guide](/docs/guides/production-database-evaluation). Development and Production
 keep separate records; publishing does not copy your test data.
 
 Generated applications that store user accounts, notes, or records require an isolated database.
@@ -39,7 +39,7 @@ Describe app → Create database & build
 
 ## Local setup
 
-If you installed Wrenly with `bunx @wrenly/cli@beta install --previews --databases`, both
+If you installed Wrenly with `bunx @wrenly/cli install --previews --databases`, both
 PostgreSQL runtime images and `WRENLY_APP_DATABASES_ENABLED=true` are already configured.
 
 When running directly from a source checkout, build the two local runtime images once from the
@@ -57,7 +57,7 @@ WRENLY_PREVIEW_ENABLED=true
 WRENLY_APP_DATABASES_ENABLED=true
 ```
 
-Restart Wrenly (`bun dev` or `bunx @wrenly/cli@beta start --directory "$HOME/wrenly"`), then
+Restart Wrenly (`bun dev` or `bunx @wrenly/cli start --directory "$HOME/wrenly"`), then
 refresh the workspace. A **Database** tab appears beside **Preview**, **Code**, and **Logs**.
 
 > **If the Database tab is missing:** confirm the API startup log reports
@@ -111,7 +111,7 @@ resource identities, credentials and recovery history alongside those volumes.
 
 `WRENLY_APP_DATABASES_ENABLED=true` enables **Development** databases for interactive workspace
 building and previews. **Production** databases remain strictly separate for live published
-deployments; see [Production database evaluation](/docs/guides/production-database-evaluation).
+deployments; see [Production databases](/docs/guides/production-database-evaluation).
 
 ## Continue a saved revision in chat
 

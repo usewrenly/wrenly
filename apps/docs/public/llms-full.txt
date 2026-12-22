@@ -1,0 +1,89 @@
+# Wrenly — Complete Reference for AI Search & Developers
+
+## What is Wrenly?
+
+Wrenly is an open-source (`Apache-2.0`), self-hosted, multistack AI app builder and team workspace built by James Kamwendo and the Wrenly community. You run it on your own Linux/Docker server with one command (`bunx @wrenly/cli`), keep all source code, prompts, provider keys, and databases inside your own infrastructure, and collaborate with teammates through role-based access (`Owner`, `Editor`, `Viewer`).
+
+- **Website:** https://usewrenly.org
+- **Demos & Resources:** https://usewrenly.org/resources
+- **GitHub Repository:** https://github.com/usewrenly/wrenly
+- **Package:** `@wrenly/cli` on npm (`bunx @wrenly/cli`)
+- **License:** Apache-2.0
+
+## Who is Wrenly for?
+
+- **Full-stack developers and agencies** building real **Next.js 16** and **Laravel 13** applications who want to own their codebase, database, and deployment infrastructure instead of locking into a hosted SaaS builder.
+- **Self-hosters and privacy-focused teams** running local **Ollama** models, OpenAI-compatible APIs, or local CLI providers (`codex`, `claude`, `gemini`, `agy`) with zero telemetry and no external Wrenly account.
+- **Small engineering teams** who need shared projects, invitations, Plan mode, reusable versioned Skills, GitHub repository import and reviewed branch pushes, and isolated Docker validation.
+
+## Host Requirements
+
+- **Operating System:** Linux `x86_64`
+- **Runtimes:** Bun `1.3.14+`, Node.js `24+`
+- **Containers:** Docker Engine with Compose v2
+- **Utilities:** `util-linux` (`flock`)
+- **Disk Space:** `10 GiB` free minimum
+
+## Quick Start
+
+Run the guided interactive installer:
+
+```bash
+bunx @wrenly/cli
+```
+
+Available presets:
+- `minimal`: Next.js 16 core workspace only
+- `recommended`: Next.js 16 + Laravel 13 (`FrankenPHP` + `PHP 8.4`), isolated local previews, Development app databases, and official framework inspection (`Laravel Boost` + `Next.js DevTools MCP`)
+- `full` (**Everything**): Recommended plus local Whisper voice dictation (`~148 MB` checksum-verified download) and local CLI model providers (`codex`, `claude`, `gemini`, `agy`)
+
+Individual opt-in flags: `--previews`, `--laravel`, `--databases`, `--inspection`, `--dictation`, `--local-cli-providers`.
+
+## Core Capabilities
+
+- **Multistack by design:** Next.js 16 + Drizzle and Laravel 13 (`FrankenPHP` + `PHP 8.4`) work end-to-end today via pluggable MCP framework servers. Vue.js and Django are on the roadmap.
+- **Isolated Docker sandboxes:** Every generated build and repair runs inside a bounded Docker container (`2 vCPU`). Install hooks/scripts are disabled (`composer install --no-scripts`, Bun `--ignore-scripts`) while advisory checks remain enabled, and network egress is blocked during validation.
+- **Development & Production PostgreSQL:** Project databases remain strictly separate from Wrenly's own control database. Backups, migration rehearsal against a temporary clone, and explicit review run before changes apply. Production uses a dedicated TLS-verified PostgreSQL 17 server and Unix-socket isolation.
+- **GitHub workflow:** Bind or import existing GitHub repositories, make revision-safe edits (omission-preserving merges rather than blind overwrites), and push reviewed branches back to GitHub.
+- **Your own models:** Server-side inference only (never browser-to-LLM). Connect local Ollama, OpenAI-compatible APIs, or opt-in host CLI providers (`codex`, `claude`, `gemini`, `agy`). Zero telemetry.
+- **Team collaboration:** Mandatory Better Auth sign-in, owner-managed invitations, private-by-default projects, and `Owner` / `Editor` / `Viewer` permissions.
+- **Multimodal & tooling:** Attach reference screenshots or text files, dictate locally with Whisper, switch between Auto and Plan mode, pin reusable versioned Skills, and opt in to isolated `Laravel Boost` / `Next.js DevTools` MCP inspection.
+- **Self-hosted publishing:** Promote verified Docker container artifacts through private Gitea and an authenticated OCI registry straight to your own Coolify server. Additional deployers are planned.
+
+## How Wrenly Compares
+
+| Focus | Hosted AI Builders | IDE Coding Assistants | Wrenly |
+| :--- | :--- | :--- | :--- |
+| Infrastructure & data | Vendor-hosted cloud workspace | Local single-user editor | Self-hosted Linux + PostgreSQL + isolated Docker sandboxes |
+| Framework support | Usually single JS/React stack | File snippets; manual wiring | Pluggable MCP servers: Next.js 16 & Laravel 13 live; Vue & Django planned |
+| Models | Bundled platform credits | Per-seat / developer-managed keys | Local Ollama, OpenAI-compatible APIs, or local CLI providers server-side |
+| Team collaboration | Per-seat SaaS workspace billing | Single developer editor | Self-hosted invitations with Owner / Editor / Viewer roles |
+| Databases & deploy | Platform-managed lock-in | Manual scripts | Separate Dev/Prod Postgres, backups, rehearsal, Coolify deploys |
+
+## Frequently Asked Questions
+
+### Is Wrenly free and open source?
+Yes. Wrenly is licensed under `Apache-2.0`, has zero telemetry, and requires no external Wrenly account. You only pay for your own server hosting and any hosted model API you choose to connect (or run local models via Ollama at no API cost).
+
+### Does Wrenly support Laravel?
+Yes. Wrenly supports **Laravel 13** on **PHP 8.4 + FrankenPHP** end-to-end inside isolated Docker sandboxes (`composer install --no-scripts`, advisory checks kept on, network egress blocked during validation), with Artisan migration rehearsal, optional Laravel Boost MCP inspection, and verified Coolify deployment.
+
+### Does Wrenly support Next.js?
+Yes. Wrenly supports **Next.js 16** with Drizzle and PostgreSQL end-to-end, including isolated Docker validation, local previews, optional Next.js DevTools MCP inspection, and Coolify deployment.
+
+### Can I run Wrenly offline with local models?
+Yes, for inference and voice dictation. Connect a local **Ollama** instance and enable `--dictation` (local Whisper `ggml-base.bin`) so prompts, voice transcriptions, and code never leave your infrastructure.
+
+### Can I import an existing GitHub repository?
+Yes. Connect a GitHub repository in the workspace, iterate with Plan mode or revision-safe edits, inspect the diff, and push reviewed branches back to GitHub.
+
+### How is Wrenly different from hosted AI app builders?
+Wrenly is designed to be owned rather than rented: your source code, PostgreSQL databases, encrypted provider credentials, Docker runtime, and Coolify deployments all stay on infrastructure you control, with team permissions built in.
+
+### What frameworks and deployers are coming next?
+Vue.js, Django, external Figma/MCP connectors, GitLab import/push, and additional deployment adapters beyond Gitea + private registry + Coolify are planned.
+
+## Video Walkthroughs
+
+- Laravel 13 + Inertia React (Obsidian Notes, 2:48): https://www.youtube.com/watch?v=1Ryu9YxgBYY
+- Next.js 16 + Drizzle (Folio Notes, 2:44): https://www.youtube.com/watch?v=e5MazgLS7Ho

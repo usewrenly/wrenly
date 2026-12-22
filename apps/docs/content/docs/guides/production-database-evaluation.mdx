@@ -1,9 +1,7 @@
 ---
-title: Production database evaluation
-description: Configure and test Production app databases and database-backed deployments on a single Linux host.
+title: Production databases
+description: Configure isolated Production PostgreSQL databases and database-backed Coolify deployments on your Linux infrastructure.
 ---
-
-<StatusBadge state="development">Experimental · evaluation only</StatusBadge>
 
 Wrenly keeps **Development** and **Production** app data strictly isolated. Test rows, user
 accounts, and migrations created inside a project workspace remain in Development and are never
@@ -13,9 +11,9 @@ copied automatically to Production.
 - **Production database:** Separate TLS-verified PostgreSQL 17 server used exclusively by
   published deployments.
 
-## Single-host evaluation
+## Single-host setup
 
-You do not need multiple servers or cloud infrastructure to evaluate Production databases end to end.
+You do not need multiple servers or cloud infrastructure to run Production databases end to end.
 The complete topology runs on one Linux host:
 
 | Component | Role | Single-host location |
@@ -26,13 +24,16 @@ The complete topology runs on one Linux host:
 | **Runtime broker & ingress** | Enforces Unix-socket DB access and ingress isolation | Local Docker images built from this repository |
 
 Because `@wrenly/cli` does not run `sudo`, alter system SSH configuration, or provision external
-TLS database servers, Production database evaluation is configured explicitly below. Use
-disposable test projects while this feature remains **Experimental**.
+TLS database servers, Production databases are configured explicitly below.
 
 ## Step 1 · Build local runtime images
 
 Complete [Set up publishing](/docs/guides/publishing-setup) (Gitea, local registry on `5001`,
-and Coolify) first, then build all required toolchain images and `@wrenly/api` from your installation root:
+and Coolify) first. If you installed with `bunx @wrenly/cli` using `Recommended` or `Everything`,
+`wrenly/postgres-runtime:17`, `wrenly/database-socket:1`, `wrenly/laravel-runtime:13-php8.4`,
+and both `wrenly/framework-inspection-*` images are already built—build the remaining images
+(`wrenly/database-socket:2`, `wrenly/deployment-ingress:1`) and `@wrenly/api` from your
+installation root (or run the full block below on a manual source checkout):
 
 ```bash
 docker build -t wrenly/postgres-runtime:17 packages/sandbox/images/postgres

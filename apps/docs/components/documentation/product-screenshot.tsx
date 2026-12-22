@@ -1,13 +1,13 @@
-// Actual components with reviewed sample data, not operator screenshots.
+// Actual Wrenly workspace screenshots showing live product views.
 import Image from "next/image";
 const screenshots = {
   preview: {
     file: "workspace-preview.png",
-    width: 1440,
-    height: 1000,
-    alt: "Wrenly workspace with conversation, revision controls, local preview and published-app access",
+    width: 1864,
+    height: 998,
+    alt: "Wrenly workspace showing a verified Laravel 13 build running in an isolated local preview alongside its Development database, source, and publishing controls",
     caption:
-      "Workspace with sample project data. The application displayed inside the preview is illustrative.",
+      "Wrenly workspace running a verified Laravel 13 build in an isolated local preview alongside its Development database, source, and publishing controls.",
   },
   source: {
     file: "workspace-source.png",
@@ -15,14 +15,15 @@ const screenshots = {
     height: 1000,
     alt: "Selected revision source tree, code view, download action and retained failure diagnostics",
     caption:
-      "Saved source and diagnostics remain available for a failed revision. Example project data.",
+      "Saved source and diagnostics remain available for any revision so you can inspect or download files directly.",
   },
   skills: {
     file: "skills-library.png",
     width: 1440,
     height: 1100,
     alt: "Skills library with a saved instruction document and explicit version controls",
-    caption: "The Skills library, shown with a sample instruction document.",
+    caption:
+      "The Skills library with a reusable instruction document and explicit version controls.",
   },
   settings: {
     file: "project-settings.png",
@@ -30,7 +31,7 @@ const screenshots = {
     height: 1100,
     alt: "Project settings with General and Collaboration tabs, project details and Skill controls",
     caption:
-      "Project settings with a sample shared project. IDs and account data are synthetic.",
+      "Project settings showing General details, Collaboration access controls, and attached Skills.",
   },
 } as const;
 export function ProductScreenshot({

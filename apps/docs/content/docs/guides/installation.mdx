@@ -27,7 +27,7 @@ Bun, or a source checkout on their own computer.
 For most Linux installations, run the guided `@wrenly/cli` installer with Bun:
 
 ```bash
-bunx @wrenly/cli@beta
+bunx @wrenly/cli
 ```
 
 It checks your prerequisites, downloads and verifies the pinned release archive by
@@ -73,7 +73,7 @@ root `.env`, set these core values:
 | `WRENLY_AUTH_SECRET` | A fresh random secret | Protects authentication; keep it stable and private |
 | `WRENLY_APP_URL` | `http://localhost:3002` | The API's address |
 | `WRENLY_WEB_URL` | `http://localhost:3000` | The browser application's address |
-| `WRENLY_APP_DATABASES_ENABLED` | `false` initially | Experimental Development databases have a separate opt-in setup |
+| `WRENLY_APP_DATABASES_ENABLED` | `false` initially | Enables Development PostgreSQL databases for generated apps (enabled automatically with `--databases`) |
 | `WRENLY_PREVIEW_ENABLED` | `false` initially | Lets you finish account/model setup before preparing Docker preview toolchains |
 | `WRENLY_PUBLISHING_ENABLED` | `false` initially | Publishing is a separate explicit setup |
 
@@ -193,7 +193,7 @@ cannot recover your accounts, projects, or encryption keys.
 3. Back up the control PostgreSQL database with PostgreSQL’s backup tools. Keep a
    matching copy of `WRENLY_DATA_DIR`, private configuration, and stable secrets. A
    database dump alone cannot decrypt saved provider or application-database credentials.
-4. If you enabled experimental app databases, preserve their data and verified backups
+4. If you enabled app databases, preserve their data and verified backups
    separately. The control database contains their records, not their actual app rows.
    Private Git, registry, and deployed applications have their own storage too.
 5. Test the backup in an isolated installation before relying on it. Never restore over

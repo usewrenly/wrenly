@@ -21,11 +21,15 @@ separate hosts on your private network:
 
 ## Prerequisites
 
+**Already handled if you installed with `bunx @wrenly/cli`:**
+- Dedicated PostgreSQL control database and all core database migrations applied
+- `WRENLY_DEPLOY_ENCRYPTION_KEY` generated in your root `.env`
+- `wrenly/laravel-runtime:13-php8.4` built (when using `Recommended`, `Everything`, or `--laravel`)
+
+**Additional requirements for publishing:**
 - A Linux host with Docker Engine, Compose v2, Bun, Git, `timeout`, and `flock`.
-- Core database migrations applied (`bun run db:migrate`).
 - Coolify installed on Linux (see the [Coolify installation guide](https://coolify.io/docs/get-started/installation)).
-- For Laravel applications, build the Laravel runtime image once from the repository root (or
-  install with `@wrenly/cli install --laravel`):
+- On manual source checkouts only: core migrations applied (`bun run db:migrate`) and, for Laravel applications, build the Laravel runtime image once from the repository root:
 
 ```bash
 docker build -t wrenly/laravel-runtime:13-php8.4 packages/sandbox/images/laravel
