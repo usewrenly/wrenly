@@ -176,10 +176,24 @@ test("--preset expands capabilities cleanly and rejects conflicts or unsupported
   expect(report.plan?.join(" ")).toContain("Development app databases: enabled with previews.");
   expect(report.plan?.join(" ")).toContain("Official framework inspection: enabled.");
   expect(report.plan?.join(" ")).not.toContain("Local voice dictation: enabled.");
+  expect(report.plan?.join(" ")).not.toContain("Local CLI model providers: enabled.");
+  let fullOut = "";
+  expect(
+    await runCli(
+      ["plan", "--json", "--preset", "full", "--directory", "/tmp/new-wrenly"],
+      (text) => (fullOut += text),
+      probes(),
+    ),
+  ).toBe(0);
+  const fullReport: Report = JSON.parse(fullOut);
+  expect(fullReport.plan?.join(" ")).toContain("Local voice dictation: enabled.");
+  expect(fullReport.plan?.join(" ")).toContain("Local CLI model providers: enabled.");
   for (const args of [
     ["install", "--preset", "recommended", "--laravel"],
     ["plan", "--preset", "full", "--databases"],
+    ["plan", "--preset", "recommended", "--local-cli-providers"],
     ["status", "--preset", "recommended"],
+    ["status", "--local-cli-providers"],
     ["doctor", "--preset", "minimal"],
   ]) {
     expect(await runCli(args, () => {}, probes())).toBe(2);

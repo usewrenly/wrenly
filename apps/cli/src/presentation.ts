@@ -434,6 +434,13 @@ export function renderPlanTable(
         ? "Local Whisper (~148 MB verified)"
         : "Add --dictation on a fresh install",
     ],
+    [
+      "Local CLI providers",
+      options.localCliProviders ? badge("enabled") : badge("off"),
+      options.localCliProviders
+        ? "Host codex, claude, gemini, agy logins"
+        : "Add --local-cli-providers on a fresh install",
+    ],
     ["Owner setup", badge("guided"), "First-owner credentials in browser"],
   ];
 
@@ -523,12 +530,16 @@ export function renderHelp(decorated: boolean): string {
     entry("--preset <name>", "minimal | recommended | full"),
     entry("  minimal", "Next.js 16 core workspace only"),
     entry("  recommended", "Next.js 16 + Laravel 13, previews, app databases, inspection"),
-    entry("  full", "recommended + local voice dictation"),
+    entry("  full", "recommended + voice dictation & local CLI providers"),
     entry("--previews", "Prepare isolated local preview containers"),
     entry("--laravel", "Build the Laravel 13 FrankenPHP runtime image"),
     entry("--databases", "Prepare Development app databases (enables previews)"),
     entry("--inspection", "Build official Laravel & Next.js MCP inspection images"),
     entry("--dictation", "Download Whisper weights and build dictation runtime"),
+    entry(
+      "--local-cli-providers",
+      "Enable host CLI model providers (codex, claude, gemini, agy)",
+    ),
     "",
     heading("AUTOMATION"),
     entry("--archive <file>", "Use a pre-downloaded verified release tarball"),
@@ -626,6 +637,11 @@ export function renderInstallSummary(
       enabled: state.dictation,
       label: "Local voice dictation",
       flag: "--dictation",
+    },
+    {
+      enabled: state.localCliProviders,
+      label: "Local CLI model providers",
+      flag: "--local-cli-providers",
     },
   ];
   const plainRows: Array<[string, string[]]> = [

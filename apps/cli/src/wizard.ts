@@ -32,7 +32,8 @@ type CapabilityKey =
   | "laravel"
   | "databases"
   | "inspection"
-  | "dictation";
+  | "dictation"
+  | "localCliProviders";
 
 interface CapabilityState {
   previews: boolean;
@@ -40,6 +41,7 @@ interface CapabilityState {
   databases: boolean;
   inspection: boolean;
   dictation: boolean;
+  localCliProviders: boolean;
 }
 
 function collectSeenFlags(args: string[]): Set<string> {
@@ -79,7 +81,8 @@ function matchingPreset(state: CapabilityState): InstallPreset | undefined {
     !state.laravel &&
     !state.databases &&
     !state.inspection &&
-    !state.dictation
+    !state.dictation &&
+    !state.localCliProviders
   )
     return "minimal";
   if (
@@ -87,7 +90,8 @@ function matchingPreset(state: CapabilityState): InstallPreset | undefined {
     state.laravel &&
     state.databases &&
     state.inspection &&
-    !state.dictation
+    !state.dictation &&
+    !state.localCliProviders
   )
     return "recommended";
   if (
@@ -95,7 +99,8 @@ function matchingPreset(state: CapabilityState): InstallPreset | undefined {
     state.laravel &&
     state.databases &&
     state.inspection &&
-    state.dictation
+    state.dictation &&
+    state.localCliProviders
   )
     return "full";
   return undefined;
@@ -104,10 +109,10 @@ function matchingPreset(state: CapabilityState): InstallPreset | undefined {
 function summarizeCapabilities(state: CapabilityState): string {
   const enabled: string[] = [];
   if (state.previews) enabled.push("Local previews");
-  if (state.laravel) enabled.push("Laravel 13 toolchain");
   if (state.databases) enabled.push("Development app databases");
   if (state.inspection) enabled.push("Framework inspection");
   if (state.dictation) enabled.push("Voice dictation");
+  if (state.localCliProviders) enabled.push("Local CLI providers");
   return enabled.length > 0 ? enabled.join(", ") : "Core workspace only";
 }
 
@@ -232,6 +237,7 @@ export async function runInstallWizard(
     databases: parsed.databases,
     inspection: parsed.inspection,
     dictation: parsed.dictation,
+    localCliProviders: parsed.localCliProviders,
   };
 
   const hasExplicitCapabilities =
@@ -240,7 +246,8 @@ export async function runInstallWizard(
     seen.has("--laravel") ||
     seen.has("--databases") ||
     seen.has("--inspection") ||
-    seen.has("--dictation");
+    seen.has("--dictation") ||
+    seen.has("--local-cli-providers");
 
   if (!hasExplicitCapabilities) {
     const mode = await selectPrompt<InstallPreset | "custom">(
@@ -256,7 +263,7 @@ export async function runInstallWizard(
           {
             value: "full",
             label: "Everything",
-            hint: "adds local voice dictation (~148 MB download)",
+            hint: "adds voice dictation (~148 MB) & local CLI providers",
           },
           {
             value: "minimal",
@@ -285,6 +292,7 @@ export async function runInstallWizard(
       capabilities.databases = true;
       capabilities.inspection = true;
       capabilities.dictation = true;
+      capabilities.localCliProviders = true;
     } else if (mode === "custom") {
       const picked = await multiselectPrompt<CapabilityKey>(
         {
@@ -304,17 +312,22 @@ export async function runInstallWizard(
             {
               value: "databases",
               label: "Development app databases",
-              hint: "PostgreSQL per project · includes previews",
+              hint: "Isolated PostgreSQL per project",
             },
             {
               value: "inspection",
               label: "Framework inspection",
-              hint: "Laravel Boost & Next.js DevTools · includes Laravel",
+              hint: "Laravel Boost & Next.js DevTools MCP",
             },
             {
               value: "dictation",
               label: "Voice dictation",
               hint: "local Whisper · ~148 MB download",
+            },
+            {
+              value: "localCliProviders",
+              label: "Local CLI providers",
+              hint: "use host codex, claude, gemini, or agy logins",
             },
           ],
         },
@@ -326,6 +339,7 @@ export async function runInstallWizard(
       capabilities.databases = picked.includes("databases");
       capabilities.inspection = picked.includes("inspection");
       capabilities.dictation = picked.includes("dictation");
+      capabilities.localCliProviders = picked.includes("localCliProviders");
 
       const implied: string[] = [];
       if (capabilities.databases && !capabilities.previews) {
@@ -456,6 +470,9 @@ export async function runInstallWizard(
           ...(capabilities.databases ? ["--databases"] : []),
           ...(capabilities.inspection ? ["--inspection"] : []),
           ...(capabilities.dictation ? ["--dictation"] : []),
+          ...(capabilities.localCliProviders
+            ? ["--local-cli-providers"]
+            : []),
         ]),
     ...(parsed.archive ? [`--archive ${quoteArg(parsed.archive)}`] : []),
   ];
@@ -507,6 +524,7 @@ export async function runInstallWizard(
     ...(capabilities.databases ? ["--databases"] : []),
     ...(capabilities.inspection ? ["--inspection"] : []),
     ...(capabilities.dictation ? ["--dictation"] : []),
+    ...(capabilities.localCliProviders ? ["--local-cli-providers"] : []),
     ...(parsed.archive ? ["--archive", parsed.archive] : []),
     "--yes",
   ];

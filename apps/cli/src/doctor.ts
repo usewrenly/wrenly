@@ -180,6 +180,9 @@ export async function inspectInstallation(
       options.dictation
         ? "Local voice dictation: enabled. Downloads checksum-verified Whisper model weights and builds the isolated transcription image."
         : "Local voice dictation: off. Add --dictation to download verified Whisper weights and build the isolated transcription image.",
+      options.localCliProviders
+        ? "Local CLI model providers: enabled. Host codex, claude, gemini, and agy logins can be connected in Settings -> Providers."
+        : "Local CLI model providers: off. Add --local-cli-providers to enable host codex, claude, gemini, and agy logins.",
       "First-owner credentials will be chosen in protected browser setup.",
       "This command only checks and plans. It downloads nothing, writes no configuration and starts no services. Run install to apply a reviewed plan.",
     ];

@@ -21,6 +21,7 @@ export const InstallationState = z
     databases: z.boolean().default(false),
     inspection: z.boolean().default(false),
     dictation: z.boolean().default(false),
+    localCliProviders: z.boolean().default(false),
     phase: z.enum(["prepared", "installing", "ready", "stopped", "attention"]),
     steps: z.record(
       z.string(),

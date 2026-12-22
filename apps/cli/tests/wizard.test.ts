@@ -75,10 +75,65 @@ test("Recommended preset returns expanded args with previews, laravel, databases
   expect(result).toContain("--inspection");
   expect(result).toContain("--yes");
   expect(result).not.toContain("--dictation");
+  expect(result).not.toContain("--local-cli-providers");
   expect(fake.getOutput()).toContain("Next.js 16 + Laravel 13");
   expect(fake.getOutput()).toContain(
     "Equivalent command: bunx @wrenly/cli install --directory /home/tester/wrenly --preset recommended",
   );
+});
+
+test("Everything preset enables dictation and local CLI providers", async () => {
+  const fake = createFakeIo();
+  const promise = runInstallWizard(
+    [],
+    fake.io,
+    createProbes(),
+    false,
+    "/home/tester/wrenly",
+    "/home/tester",
+  );
+  // Folder Enter -> Down to Everything -> Enter -> Default ports Yes Enter -> Confirm install Enter
+  sendKeys(fake.input, ["\r", "\u001b[B", "\r", "\r", "\r"]);
+  const result = await promise;
+  expect(result).toContain("--dictation");
+  expect(result).toContain("--local-cli-providers");
+  expect(fake.getOutput()).toContain("Local CLI providers");
+  expect(fake.getOutput()).toContain(
+    "Equivalent command: bunx @wrenly/cli install --directory /home/tester/wrenly --preset full",
+  );
+});
+
+test("Custom setup selecting Local CLI providers passes --local-cli-providers", async () => {
+  const fake = createFakeIo();
+  const promise = runInstallWizard(
+    ["install"],
+    fake.io,
+    createProbes(),
+    false,
+    "/home/tester/wrenly",
+    "/home/tester",
+  );
+  // Folder Enter -> Custom (3 downs + Enter) -> 6th item (5 downs + space + Enter) -> Ports Enter -> Proceed Enter
+  sendKeys(fake.input, [
+    "\r",
+    "\u001b[B",
+    "\u001b[B",
+    "\u001b[B",
+    "\r",
+    "\u001b[B",
+    "\u001b[B",
+    "\u001b[B",
+    "\u001b[B",
+    "\u001b[B",
+    " ",
+    "\r",
+    "\r",
+    "\r",
+  ]);
+  const result = await promise;
+  expect(result).toContain("--local-cli-providers");
+  expect(result).not.toContain("--dictation");
+  expect(fake.getOutput()).toContain("Local CLI providers");
 });
 
 test("Custom setup selecting only databases implies --previews and notes it", async () => {

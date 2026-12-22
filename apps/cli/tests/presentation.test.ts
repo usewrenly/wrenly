@@ -31,6 +31,7 @@ function sampleState(overrides: Partial<State> = {}): State {
     databases: true,
     inspection: true,
     dictation: false,
+    localCliProviders: false,
     phase: "ready",
     steps: {},
     ...overrides,
@@ -49,6 +50,9 @@ test("plain renderInstallSummary emits every required row without ANSI escapes o
   expect(plain).toContain("✔ Official framework inspection");
   expect(plain).toContain(
     "○ Local voice dictation (new install with --dictation)",
+  );
+  expect(plain).toContain(
+    "○ Local CLI model providers (new install with --local-cli-providers)",
   );
   expect(plain).toContain("1. Create your owner account (private link below)");
   expect(plain).toContain("2. Settings → Providers → connect a model");
@@ -146,11 +150,13 @@ test("renderPlanTable shows Next.js 16 and Laravel 13 and emits dry-run footer o
     databases: true,
     inspection: true,
     dictation: false,
+    localCliProviders: true,
   };
 
   const dryRunOut = stripAnsi(renderPlanTable(options, true, 80, true));
   expect(dryRunOut).toContain("Next.js 16");
   expect(dryRunOut).toContain("Laravel 13");
+  expect(dryRunOut).toContain("Local CLI providers");
   expect(dryRunOut).toContain("Dry run only — nothing was downloaded or changed");
 
   const installOut = stripAnsi(renderPlanTable(options, true, 80, false));
@@ -184,6 +190,7 @@ test("renderHelp includes version, brand header, lifecycle note, and updates lin
   expect(plain).toContain(`wrenly v${CLI_VERSION}`);
   expect(plain).toContain("guided local setup");
   expect(plain).toContain("does not upgrade or uninstall");
+  expect(plain).toContain("--local-cli-providers");
   expect(plain).toContain("https://www.usewrenly.org/#join");
 
   const decorated = stripAnsi(renderHelp(true));

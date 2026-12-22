@@ -10,6 +10,7 @@ const CAPABILITY_FLAGS = [
   "--databases",
   "--inspection",
   "--dictation",
+  "--local-cli-providers",
 ] as const;
 const PRESET_VALUES: readonly InstallPreset[] = [
   "minimal",
@@ -58,6 +59,7 @@ export function parseArguments(
     databases: false,
     inspection: false,
     dictation: false,
+    localCliProviders: false,
   };
   const seen = new Set<string>();
   for (let index = 1; index < args.length; index++) {
@@ -72,6 +74,7 @@ export function parseArguments(
         "--databases",
         "--inspection",
         "--dictation",
+        "--local-cli-providers",
       ].includes(flag)
     ) {
       if (flag === "--yes") result.yes = true;
@@ -79,7 +82,8 @@ export function parseArguments(
       else if (flag === "--laravel") result.laravel = true;
       else if (flag === "--databases") result.databases = true;
       else if (flag === "--inspection") result.inspection = true;
-      else result.dictation = true;
+      else if (flag === "--dictation") result.dictation = true;
+      else result.localCliProviders = true;
       continue;
     }
     if (flag === "--json") {
@@ -148,7 +152,10 @@ export function parseArguments(
     result.databases = true;
     result.inspection = true;
   }
-  if (result.preset === "full") result.dictation = true;
+  if (result.preset === "full") {
+    result.dictation = true;
+    result.localCliProviders = true;
+  }
   // Development app databases use the isolated preview runtime, so the reviewed plan includes both.
   if (result.databases) result.previews = true;
   // Official Laravel Boost inspection depends on the wrenly Laravel toolchain image.
