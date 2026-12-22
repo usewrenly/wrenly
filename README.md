@@ -21,7 +21,7 @@ its source, verify it in an isolated Docker preview, and deploy it on your own s
 [Roadmap](https://usewrenly.org/docs/roadmap) ·
 [Contribute](CONTRIBUTING.md)
 
-> **Public beta (`v0.1.0-beta.8`).** Check the
+> **Public beta (`v0.1.0-beta.9`).** Check the
 > [release notes](https://github.com/usewrenly/wrenly/releases) and known limitations before
 > relying on it. Vue, Django, external Figma/MCP connectors, and additional deployers are
 > roadmap work.
