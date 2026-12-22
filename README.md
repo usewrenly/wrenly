@@ -32,8 +32,9 @@ its source, verify it in an isolated Docker preview, and deploy it on your own s
 
 | Stack | Walkthrough | What it shows |
 | :--- | :--- | :--- |
-| **Next.js 16 + Drizzle** | [Folio Notes App (2:44)](https://youtu.be/e5MazgLS7Ho) | Single prompt to isolated Docker build, Dev/Prod PostgreSQL migration review, preview, and Coolify deploy |
+| **Self-Hosted Setup (`v0.1.0-beta.9`)** | [Full Linux Setup Walkthrough (7:42)](https://youtu.be/bxu9Pg_ErQc) | One command (`bunx @wrenly/cli`) to Gitea, private registry, Coolify, Production PostgreSQL 17 (TLS), SSH verification & Ollama |
 | **Laravel 13 + Inertia React** | [Obsidian Notes (2:48)](https://youtu.be/1Ryu9YxgBYY) | Design screenshot to isolated FrankenPHP + PHP 8.4 build, Artisan migration gating, and Coolify deploy |
+| **Next.js 16 + Drizzle** | [Folio Notes App (2:44)](https://youtu.be/e5MazgLS7Ho) | Single prompt to isolated Docker build, Dev/Prod PostgreSQL migration review, preview, and Coolify deploy |
 
 Browse all walkthroughs and guides at **[usewrenly.org/resources](https://usewrenly.org/resources)**.
 
