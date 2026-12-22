@@ -9,12 +9,19 @@ trusted gateway. The build result and files remain intact if preview preparation
 
 ## Prerequisites
 
-The initial implementation supports the API running directly on a Linux host with
-local Docker Engine 28 or newer, GNU `flock`, and the installed `oven/bun:alpine`
-image. Containerized API, remote Docker and Docker Desktop are unsupported. Next.js and Laravel 13 are supported preview profiles; Vue and Django remain unsupported preview capabilities.
+<Callout title="Installed with @wrenly/cli?">
+If you installed Wrenly using `bunx @wrenly/cli` with **Recommended**, **Everything**,
+or `--previews` (and `--laravel` for Laravel 13), preview configuration and runtime
+images are already set up. Skip straight to [Workspace flow](#workspace-flow).
+</Callout>
 
-Apply all checked-in migrations with `bun run db:migrate` from `packages/db`. Configure
-the repository-root `.env`:
+Local previews require the API running directly on a Linux host with local Docker
+Engine 28 or newer, GNU `flock`, and the `oven/bun:alpine` image. Containerized API,
+remote Docker, and Docker Desktop are not supported. Next.js 16 and Laravel 13 are
+supported preview profiles; Vue and Django are planned.
+
+For manual source checkouts, apply all checked-in migrations with `bun run db:migrate`
+from `packages/db`, then configure the repository-root `.env`:
 
 ```dotenv
 WRENLY_PREVIEW_ENABLED=true
@@ -73,11 +80,8 @@ Cleanup failure retains capacity. Do not reset database rows or delete executor 
 to bypass recovery.
 
 Production use requires HTTPS and a separate preview domain from web and API, wildcard
-DNS/TLS and a trusted reverse proxy preserving Host to the loopback gateway. The initial
-implementation is local-host execution, not a distributed runtime service. Chrome cookie,
-iframe and history-race behavior has automated coverage; browser restrictions can require
-the explicit new-tab flow. Host disk quotas/storage admission and publishing hardening
-remain release work beyond this module.
+DNS/TLS and a trusted reverse proxy preserving Host to the loopback gateway. Some browser
+privacy modes or cross-site cookie rules may require opening the preview via **Open in new tab**.
 
 The workspace Preview view separates the operation status and Open/Stop actions from
 the app canvas. Publishing actions sit on the right of the same toolbar. Use the composer’s **+ → Media Permissions** to review exact HTTPS image/video hosts,

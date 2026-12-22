@@ -50,11 +50,11 @@ that same protocol while doing different jobs. Wrenly's Laravel server, for exam
 exposes generation and editing tools that return app files; the API handles Docker
 validation separately.
 
-Wrenly does not currently install or call Laravel Boost or the `laravel/mcp` package.
-[Boost](https://laravel.com/framework/docs/boost) helps coding assistants work on an
-existing Laravel application. [Laravel MCP](https://laravel.com/blog/laravel-ai-sdk-boost-or-mcp-which-tool-do-you-need)
-lets a Laravel app expose its own functionality to AI clients. These can complement
-development tooling, but neither replaces Wrenly's saved-build or sandbox lifecycle.
+Wrenly's built-in framework MCP servers handle generation and editing, while the API
+coordinates Docker validation separately. You can also opt in to isolated official
+framework inspection containers (`Laravel Boost` and `Next.js DevTools MCP`) via
+`--inspection` in `@wrenly/cli` or `WRENLY_FRAMEWORK_INSPECTION_ENABLED=true`. See
+[Official framework assistance](/docs/guides/framework-inspection) for details.
 
 ## Preview first; publish when ready
 
@@ -83,9 +83,10 @@ by its content fingerprint, or **digest**. It does not build a different copy fr
 <DatabaseDiagram />
 
 The **control database** stores Wrenly's own accounts, projects and work history.
-Generated apps must not receive its credentials. The separate
-[generated-app database module](/docs/guides/app-databases) remains in development;
-its internal code does not make that feature available yet.
+Generated apps never receive its credentials. Separate
+[Development databases](/docs/guides/app-databases) run isolated per project for
+interactive previews, and [Production databases](/docs/guides/production-database-evaluation)
+run on a dedicated TLS-verified PostgreSQL 17 server for published deployments.
 
 ## Read the next layer
 

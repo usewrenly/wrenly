@@ -24,18 +24,18 @@ The CLI never runs `sudo`, installs system packages, or changes Docker permissio
 Inspect prerequisites or preview the exact plan first without changing anything on disk:
 
 ```bash
-bunx @wrenly/cli@beta doctor
-bunx @wrenly/cli@beta plan --directory "$HOME/wrenly"
+bunx @wrenly/cli doctor
+bunx @wrenly/cli plan --directory "$HOME/wrenly"
 ```
 
 Start the interactive wizard or run `install` directly (passing `install` on a TTY without `--yes` runs interactive prompts for any omitted folder, preset, or port flags, skipping prompts whose flags you already supplied):
 
 ```bash
-bunx @wrenly/cli@beta
+bunx @wrenly/cli
 # or explicitly with interactive prompts:
-bunx @wrenly/cli@beta install --directory "$HOME/wrenly"
+bunx @wrenly/cli install --directory "$HOME/wrenly"
 # or non-interactively with a preset:
-bunx @wrenly/cli@beta install --preset recommended --yes
+bunx @wrenly/cli install --preset recommended --yes
 ```
 
 Pressing Ctrl+C or Esc inside any prompt cancels cleanly with exit code `130` without creating files. Passing `--yes` or running without a TTY skips all interactive prompts after validation.
@@ -43,19 +43,20 @@ Pressing Ctrl+C or Esc inside any prompt cancels cleanly with exit code `130` wi
 If a port is occupied, choose another rather than stopping an unrelated service, or let the interactive wizard detect busy ports and propose available replacements:
 
 ```bash
-bunx @wrenly/cli@beta install \
+bunx @wrenly/cli install \
   --directory "$HOME/wrenly" \
   --web-port 41000 --api-port 41002 --database-port 65433 \
   --previews --preview-port 41003 --databases --yes
 ```
 
-- `--preset <minimal|recommended|full>` selects a capability bundle (`minimal`: core only; `recommended`: `--previews --laravel --databases --inspection`; `full`: recommended plus `--dictation`). Supported on `install` and `plan`; cannot be combined with individual capability flags.
+- `--preset <minimal|recommended|full>` selects a capability bundle (`minimal`: core only; `recommended`: `--previews --laravel --databases --inspection`; `full`: recommended plus `--dictation` and `--local-cli-providers`). Supported on `install` and `plan`; cannot be combined with individual capability flags.
 - Use a short absolute path containing letters, numbers, `/`, `.`, `-`, or `_` under an existing parent directory. Existing destinations and symlink ancestors are refused.
 - `--previews` prepares the Next.js preview runtime image (`oven/bun:alpine`).
 - `--laravel` builds the repository's Laravel 13 FrankenPHP toolchain (`wrenly/laravel-runtime:13-php8.4`) and should be paired with `--previews` for Laravel previews.
 - `--databases` enables Development app databases alongside isolated previews and builds the trusted PostgreSQL (`wrenly/postgres-runtime:17`) and socket (`wrenly/database-socket:1`) images. Production app databases and publishing require a separate server/host connection setup and remain disabled by default.
 - `--inspection` enables official framework inspection (`WRENLY_FRAMEWORK_INSPECTION_ENABLED=true`) and builds `wrenly/laravel-runtime:13-php8.4`, `wrenly/framework-inspection-laravel:1`, and `wrenly/framework-inspection-nextjs:1`.
 - `--dictation` enables local voice dictation (`WRENLY_DICTATION_ENABLED=true`), downloads checksum-verified Whisper `ggml-base.bin` weights from Hugging Face into `.wrenly/speech/`, and builds `wrenly/transcription-runtime:1`.
+- `--local-cli-providers` enables signed-in host CLI model providers (`WRENLY_LOCAL_CLI_PROVIDERS_ENABLED=true`) for `codex`, `claude`, `gemini`, and `agy`.
 
 ## Create your owner account
 
@@ -66,7 +67,7 @@ in the terminal to finish creating your owner account within ten minutes. Do not
 or record that link. A non-interactive installation prints instructions to run:
 
 ```bash
-bunx @wrenly/cli@beta setup --directory "$HOME/wrenly"
+bunx @wrenly/cli setup --directory "$HOME/wrenly"
 ```
 
 Run that in an interactive terminal. It reuses protected owner setup and cannot replace
@@ -78,9 +79,9 @@ still have their own separate setup guides.
 ## Start, stop and check
 
 ```bash
-bunx @wrenly/cli@beta status --directory "$HOME/wrenly"
-bunx @wrenly/cli@beta stop --directory "$HOME/wrenly"
-bunx @wrenly/cli@beta start --directory "$HOME/wrenly"
+bunx @wrenly/cli status --directory "$HOME/wrenly"
+bunx @wrenly/cli stop --directory "$HOME/wrenly"
+bunx @wrenly/cli start --directory "$HOME/wrenly"
 ```
 
 Start and Stop ask for confirmation; use `--yes` after reviewing the action if needed.
@@ -97,8 +98,8 @@ and never install anything.
 ## Interrupted installation
 
 ```bash
-bunx @wrenly/cli@beta status --directory "$HOME/wrenly"
-bunx @wrenly/cli@beta resume --directory "$HOME/wrenly"
+bunx @wrenly/cli status --directory "$HOME/wrenly"
+bunx @wrenly/cli resume --directory "$HOME/wrenly"
 ```
 
 Resume requires confirmation and preserves the original keys. A kernel lock prevents
@@ -140,8 +141,10 @@ WRENLY_LOCAL_CLI_PROVIDERS_ENABLED=false
 WRENLY_MODEL_TIMEOUT_SECONDS=180
 ```
 
-To use host CLI providers, change the first value to `true`. For slower models,
-you can change the deadline to `300`. Restart the installation after editing:
+To enable host CLI providers on an existing installation without reinstalling (new
+installs can pass `--local-cli-providers` or choose **Everything**), change
+`WRENLY_LOCAL_CLI_PROVIDERS_ENABLED` to `true`. For slower models, you can change the
+deadline to `300`. Restart the installation after editing:
 
 ```bash
 bunx @wrenly/cli stop

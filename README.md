@@ -83,7 +83,8 @@ address and sign in. Running without arguments launches the interactive wizard.
 | `--laravel` | Laravel 13 (`FrankenPHP` + `PHP 8.4`) sandbox runtime |
 | `--inspection` | Isolated MCP framework inspection (Laravel Boost / Next.js DevTools) |
 | `--dictation` | Local Whisper voice-to-text dictation |
-| `--databases` | Managed Development & Production PostgreSQL for generated apps |
+| `--databases` | Managed Development PostgreSQL for generated apps (Production uses a separate server guide) |
+| `--local-cli-providers` | Enable signed-in host CLI model providers (`codex`, `claude`, `gemini`, `agy`) |
 
 See **[Guided CLI Installer](https://usewrenly.org/docs/guides/guided-installer)** for
 lifecycle commands, or follow **[Manual Source Install](https://usewrenly.org/docs/guides/installation)**

@@ -92,13 +92,14 @@ export function DatabaseDiagram(): React.JSX.Element {
         <Node
           icon="database"
           title="Generated-app data"
-          detail="Experimental · Development only"
+          detail="Isolated Dev & Prod PostgreSQL"
         />
       </div>
       <figcaption>
         These are separate resources and credentials. Generated applications
-        never receive control-database access. Development uses its own scoped
-        credentials; Production provisioning remains unavailable.
+        never receive control-database access. Development and Production stay
+        strictly separated with scoped credentials, backups, and reviewed
+        migrations.
       </figcaption>
     </figure>
   );

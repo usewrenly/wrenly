@@ -20,9 +20,6 @@ A build is one generation-and-validation request with up to three attempts.
 Explicit retry creates a new build and retains previous diagnostics. Successful
 validation means the source builds; preview and deployment are separate.
 
-[Generated-app databases](/docs/guides/app-databases) are a separate module in development.
-Their internal transport tests do not enable a complete database-backed app workflow.
-
 <ExecutionFlow kind="build" />
 
 ## Execution
@@ -56,159 +53,82 @@ An exhausted reconnection preserves artifacts and labels the outcome unconfirmed
 
 ## Resource boundary
 
-MCP initialization/tool calls share a deadline. Abort closes the server transport
-and confirms process exit; official implemented servers exit on parent pipe EOF.
-Docker installation/build share a five-minute maximum deadline. Claim-labelled
-containers are removed before their workspaces; unsafe/duplicate file paths are
-rejected before writes. Output is bounded and retains partial diagnostics.
+MCP initialization and tool calls share a deadline. Abort closes the server transport
+and confirms process exit; framework servers exit on parent pipe EOF so orphaned
+processes cannot linger. Docker installation and build share a five-minute maximum
+deadline. Claim-labelled containers are removed before their workspaces; unsafe or
+duplicate file paths are rejected before writes. Output is persisted in bounded batches
+and retains partial diagnostics.
 
-Dependency installation has network access; the build container has none.
-Compile-time remote fonts/assets need local alternatives. Installation egress and
-lifecycle scripts remain security work before a public multi-user launch.
-
-## Setup and current limits
-
-Apply migration 0002 before starting this API. Startup checks required persistence
-and validates resource configuration. Stop the old API process during migration;
-never run request-owned and worker-owned generation together.
-
-Automated verification includes PostgreSQL transactions/replay and a controlled
-HTTP-to-worker-to-browser reconnection test, plus separate real MCP/Docker tests.
-Live user-model/browser verification remains required. Decoded Docker output is
-persisted in serialized bounded batches during validation. Final partial lines drain
-before completion; noisy output can carry a truncation notice.
-Conversation, revision-safe editing, previews and deployment hardening are also
-unfinished. Historical nonterminal builds without job records are unconfirmed
-and require inspection rather than assuming they resumed.
-
+Dependency installation has network access to download packages; the build container
+has network egress disabled. Compile-time remote fonts or assets need local
+alternatives.
 
 ## Queue waiting and slow generation
 
 One execution slot serves all projects. Queued snapshots include advisory position
 and whether work is waiting behind another build or interruption cleanup. The API
-must remain running to claim/reconcile jobs; browser refresh and sign-out do not
+must remain running to claim and reconcile jobs; browser refresh and sign-out do not
 advance execution. Queue metadata never exposes another user's build identity.
 
-`WRENLY_MODEL_TIMEOUT_SECONDS` controls MCP initialization/generation (default180,
-range30–600). Slow local models may require explicit adjustment. This does not
-change the sandbox's maximum five-minute install/build deadline. Generation timeout,
+`WRENLY_MODEL_TIMEOUT_SECONDS` controls MCP initialization and generation (default
+`180`, range `30–600`). Slow local models may require explicit adjustment. This does
+not change the sandbox's maximum five-minute install/build deadline. Generation timeout,
 API transport loss, and sandbox compilation failure are distinct diagnostics.
 
 ## Local preview lifecycle
 
-Local Next.js preview is implemented as an explicit opt-in module. See
-[Local previews](/docs/guides/local-previews) for supported setup and operation.
-Migrations 0003 and 0004 add operation state and hashed access grants/sessions.
+Local previews for Next.js 16 and Laravel 13 are opt-in and enabled automatically when
+installed with `bunx @wrenly/cli` using `Recommended`, `Everything`, or `--previews`.
+See [Local previews](/docs/guides/local-previews) for setup and operation.
 
 A separate worker prepares immutable saved source in a Docker volume, revalidates
 without networking and retains the isolated runtime behind trusted ingress. Kernel
-locks plus expiring claims fence execution and recovery. Stop/expiry revokes access
-and retains capacity until cleanup succeeds; restart/recovery does not regenerate.
+locks plus expiring claims fence execution and recovery. Stop or expiry revokes access
+and retains capacity until cleanup succeeds; restart and recovery do not regenerate.
 
 The gateway requires owner-authorized one-use bootstrap grants and host-only viewer
 cookies, rechecks control-session validity, and never forwards Wrenly credentials.
 The pane frames only the selected build's ready preview. Published URLs remain separate.
-Preparation/runtime diagnostics do not change build success. Initial support is a
-Linux host API with local Docker/GNU flock; unsupported topologies fail closed.
+Preparation and runtime diagnostics do not change build success.
 
-## Application-database execution status
+## Application-database execution
 
-Internal acceptance also covers role provisioning and a durable database executor:
-application writes, schema migrations and read-only browsing use distinct database
-roles. The executor preserves request identity, leases and interrupted outcomes.
-It is not yet activated at startup or exposed through database routes. Recovery,
-reviewed migrations/backups, the viewer and application runtime bindings remain
-under implementation; these checks do not establish a finished database workflow.
+Generated applications that need storage use isolated PostgreSQL databases kept
+separate from Wrenly's control database. Application writes, schema migrations, and
+read-only table browsing use distinct database roles over authenticated Unix sockets
+inside containers without IP networking.
 
-The internal generated-database lifecycle also supports explicit owner recovery for
-interruptions that provably occurred before any Docker effect. Revision checks and
-the resource executor lock prevent clearing uncertain work. A separate saved recovery
-record makes response retries safe; interrupted work with a mutation intent remains
-blocked. Local resource admission currently reserves at most eight database resources,
-including stopped/failed resources. That budget does not establish a volume disk quota.
-These controls remain internal until the remaining recovery, work/access guards,
-backup/migration, viewer and runtime-binding gates are complete.
+- **Development databases** run per project on the local host (enabled via `--databases`
+  in `@wrenly/cli` or `WRENLY_APP_DATABASES_ENABLED=true`). Backups, migration rehearsal
+  against a temporary clone, and explicit review run before changes apply.
+- **Production databases** run on a dedicated TLS-verified PostgreSQL 17 server for
+  published Coolify deployments. See [Generated-app databases](/docs/guides/app-databases)
+  and [Production databases](/docs/guides/production-database-evaluation) for setup.
 
-Internal backup verification now encrypts a bounded PostgreSQL archive before storing
-it and restores it into a separate temporary database. Schema and migration-journal
-checks must match before verification is saved; temporary database identity never
-replaces the source identity. Archive files are private, authenticated and cannot be
-overwritten or opened under another resource/schema context. No application rows or
-passwords are printed in helper logs. Missing keys over saved archive storage require
-restoring the original instance key.
+Encrypted backup archives are stored privately and require both `.env` and
+`WRENLY_DATA_DIR` to recover. Interrupted operations record explicit recovery state
+instead of silently replaying unconfirmed SQL.
 
-The internal Next.js SQL migration helper validates frozen migration bytes before
-connecting through a Unix-only socket. Its Drizzle-compatible journal adapter uses
-the pre-provisioned public schema without database/schema-creation privileges.
-Post-migration role checks remove runtime/read-only access to migration journals.
-Persistent migration review, Laravel integration and application runtime bindings are
-still being connected; these internals do not enable a user-facing database module.
+## Preview media and workspace controls
 
-The internal database query runner uses an authenticated reader-only Unix socket
-inside a container without IP networking. It bounds table, column, row and response
-sizes and excludes framework migration journals. Its output bypasses Docker logs.
-Trusted cancellation can terminate only the resource's reader or migrator sessions
-and verify they have ended after the corresponding client and broker are stopped.
-These adapters remain internal until authorized read/migration admission, recovery,
-application bindings and the database interface are connected.
+Project owners can approve specific reviewed HTTPS media hosts under **Preview media**
+in the composer (`+ → Media Permissions`). Local assets remain the default. Changes
+use revision-checked audited saves and revoke old preview grants; reload or close
+standalone preview tabs after changing policy.
 
-Frozen Next.js migration rehearsal now restores a verified archive into a separate
-operation-scoped database, applies the exact saved migrations, rechecks role policy and
-removes the disposable resource. The original resource is never a rehearsal target.
-This remains an internal prerequisite: durable owner review and backup binding are
-still required before persistent migrations can be admitted.
-
-The internal persistent Next.js migration executor now requires owner confirmation,
-a successful frozen revision and a restored/verified resource backup. It persists the
-rehearsal fingerprint, compares the current schema before applying SQL, and verifies
-native migration output and role policy afterward. Cleanup has its own durable intent:
-ending migrator sessions never marks uncertain SQL as successful. API startup requires
-migration **0025** for this additive metadata. The database worker, HTTP/UI and application
-bindings remain behind the unfinished module's activation gates.
-
-Project owners can approve specific reviewed HTTPS media hosts under **Preview media**.
-Local assets remain the default. Migration **0026** stores the policy; changes use
-revision-checked audited saves and revoke old preview grants. The workspace refreshes
-its embedded frame. Reload or close standalone preview tabs after changing policy:
-browser content-security rules belong to the document that was loaded.
-
-Media approval permits images/direct video files only. It does not grant external
-scripts, API calls, embedded players or model browsing. Current model inference exposes
-no browser/search/arbitrary-shell tool API; generated builds continue inside Docker
-with their existing network restrictions. Prompt instructions are not a substitute for
-these server/browser boundaries.
-
-The workspace navigation keeps incomplete setup guidance above Settings in the
-sidebar, including its mobile drawer. The account menu groups profile, project and
-security links with Light, Dark and System appearance choices. Projects includes
-Next.js and Laravel framework filters even before both frameworks have saved projects;
-additional frameworks already present in project history remain filterable.
-
-Project settings presents General and project facts before Collaboration. Its access
-summary comes from the confirmed collaboration policy; changing a visibility draft
-alone does not change that summary. Name/description changes retain explicit save,
-conflict review and uncertain-save recovery. Framework changes, archive and deletion
-are separate capabilities rather than controls implied by this page.
-
-General and Collaboration are separate project settings views; switching preserves
-unsaved metadata. Workspace messages offer copying, revision history uses numbered
-labels, and preview viewport controls resize the same authorized frame for desktop,
-tablet or mobile widths. Available pane width caps the simulation. Publishing is a
-separate top-right action. These viewport controls do not change container networking
-or browser media permissions.
-
-Provider setup separates Connect a provider and Choose a model, then links to Models
-for this-browser preferences. Stage changes preserve pending forms; changing a stage
-is not verification of credentials or a successful model request. Account settings
-also offers confirmed Better Auth sign-out.
+Media approval permits images and direct video files only. It does not grant external
+scripts, API calls, embedded players, or model browsing. Generated builds continue
+inside Docker with their existing network restrictions.
 
 ## Installation and validation are separate
 
 Dependency installation needs network access to fetch packages. Wrenly disables Bun
 installation hooks during that phase, including hooks from explicitly trusted packages.
-Laravel also disables Composer scripts and plugins. The generated build runs afterward
-in a separate Docker container with networking disabled. This keeps generated install
-scripts from using the package-download phase to run application code online.
+Laravel also disables Composer scripts and plugins while keeping advisory checks enabled.
+The generated build runs afterward in a separate Docker container with networking
+disabled. This keeps generated install scripts from using the package-download phase to
+run application code online.
 
 One deadline covers both phases. Cancellation keeps partial output and removes the
 containers belonging to that exact build attempt. If cleanup cannot be confirmed,
