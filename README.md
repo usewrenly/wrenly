@@ -8,6 +8,7 @@
 [![CI](https://github.com/usewrenly/wrenly/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/usewrenly/wrenly/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-93745e)](LICENSE)
 [![Public beta](https://img.shields.io/github/v/release/usewrenly/wrenly?include_prereleases&label=beta)](https://github.com/usewrenly/wrenly/releases)
+[![Discord](https://img.shields.io/badge/Discord-Join%20community-5865F2?logo=discord&logoColor=white)](https://discord.gg/duutpEmq9j)
 
 **An open-source, self-hosted, multistack AI app builder.**
 
@@ -19,6 +20,7 @@ its source, verify it in an isolated Docker preview, and deploy it on your own s
 [Demos](https://usewrenly.org/resources) ·
 [How it works](https://usewrenly.org/docs/architecture/overview) ·
 [Roadmap](https://usewrenly.org/docs/roadmap) ·
+[Discord](https://discord.gg/duutpEmq9j) ·
 [Contribute](CONTRIBUTING.md)
 
 > **Public beta (`v0.1.0-beta.9`).** Check the
