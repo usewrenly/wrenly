@@ -41,6 +41,28 @@ export function resolveDefaultDirectory(cwd: string, home: string): string {
   if (existsSync(statePath(nested))) return nested;
   return join(home, "wrenly");
 }
+
+/**
+ * Resolves the default destination for plan, doctor, and non-interactive install commands.
+ * Detects existing installations first, then matches the interactive wizard's cwd/wrenly
+ * suggestion when running outside home/root/source-checkout within the socket path limit.
+ */
+export function resolvePlanDefaultDirectory(cwd: string, home: string): string {
+  if (existsSync(statePath(cwd))) return cwd;
+  const nested = join(cwd, "wrenly");
+  if (existsSync(statePath(nested))) return nested;
+  const isSourceCheckout = existsSync(join(cwd, "turbo.json"));
+  if (
+    cwd !== home &&
+    cwd !== parse(cwd).root &&
+    !isSourceCheckout &&
+    Buffer.byteLength(join(nested, ".wrenly", "control.sock")) <=
+      MAX_CONTROL_SOCKET_PATH_BYTES
+  ) {
+    return nested;
+  }
+  return join(home, "wrenly");
+}
 /** Reject symlink ancestors before using an installation path; Unix control sockets also have a short path limit. */
 export async function verifyDirectoryPath(directory: string): Promise<void> {
   if (

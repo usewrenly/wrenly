@@ -25,7 +25,10 @@ import { CLI_VERSION } from "./install/release";
 import { createLocalProbes } from "./probes";
 import type { Probes, Options } from "./contracts";
 import { installNew, resumeInstallation } from "./commands/installation";
-import { resolveDefaultDirectory } from "./install/state";
+import {
+  resolveDefaultDirectory,
+  resolvePlanDefaultDirectory,
+} from "./install/state";
 import {
   inspectInstallationStatus,
   changeInstallationRuntime,
@@ -210,10 +213,14 @@ if (import.meta.main) {
       (rawArgs.length === 0 ||
         (rawArgs[0] === "install" && !rawArgs.includes("--yes")));
     try {
-      const detectedDirectory = resolveDefaultDirectory(
-        process.cwd(),
-        homedir(),
-      );
+      const isPlanOrInstall =
+        rawArgs.length === 0 ||
+        rawArgs[0] === "doctor" ||
+        rawArgs[0] === "plan" ||
+        rawArgs[0] === "install";
+      const detectedDirectory = isPlanOrInstall
+        ? resolvePlanDefaultDirectory(process.cwd(), homedir())
+        : resolveDefaultDirectory(process.cwd(), homedir());
       const args = shouldRunWizard
         ? await runInstallWizard(
             rawArgs,

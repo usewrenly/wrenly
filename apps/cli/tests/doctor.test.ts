@@ -3,7 +3,10 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runCli } from "../src/index";
-import { resolveDefaultDirectory } from "../src/install/state";
+import {
+  resolveDefaultDirectory,
+  resolvePlanDefaultDirectory,
+} from "../src/install/state";
 import type { Probes, Report } from "../src/contracts";
 function probes(): Probes {
   return {
@@ -246,6 +249,47 @@ test("resolveDefaultDirectory detects cwd or cwd/wrenly installations before fal
       ),
     ).toBe(0);
     expect(seenExplicit).toBe("/tmp/explicit-wrenly");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("resolvePlanDefaultDirectory aligns non-interactive defaults with the install wizard", async () => {
+  const root = await mkdtemp(join(tmpdir(), "wrenly-cli-plan-dir-"));
+  try {
+    const fakeHome = join(root, "home");
+    const workspaceDir = join(root, "projects");
+    const checkoutDir = join(root, "repo");
+    const existingDir = join(root, "existing");
+    const nestedExistingDir = join(root, "nested-existing");
+    await mkdir(fakeHome, { recursive: true });
+    await mkdir(workspaceDir, { recursive: true });
+    await mkdir(checkoutDir, { recursive: true });
+    await writeFile(join(checkoutDir, "turbo.json"), "{}");
+    await mkdir(join(existingDir, ".wrenly"), { recursive: true });
+    await writeFile(join(existingDir, ".wrenly", "install.json"), "{}");
+    await mkdir(join(nestedExistingDir, "wrenly", ".wrenly"), { recursive: true });
+    await writeFile(
+      join(nestedExistingDir, "wrenly", ".wrenly", "install.json"),
+      "{}",
+    );
+
+    expect(resolvePlanDefaultDirectory(fakeHome, fakeHome)).toBe(
+      join(fakeHome, "wrenly"),
+    );
+    expect(resolvePlanDefaultDirectory("/", fakeHome)).toBe(
+      join(fakeHome, "wrenly"),
+    );
+    expect(resolvePlanDefaultDirectory(checkoutDir, fakeHome)).toBe(
+      join(fakeHome, "wrenly"),
+    );
+    expect(resolvePlanDefaultDirectory(workspaceDir, fakeHome)).toBe(
+      join(workspaceDir, "wrenly"),
+    );
+    expect(resolvePlanDefaultDirectory(existingDir, fakeHome)).toBe(existingDir);
+    expect(resolvePlanDefaultDirectory(nestedExistingDir, fakeHome)).toBe(
+      join(nestedExistingDir, "wrenly"),
+    );
   } finally {
     await rm(root, { recursive: true, force: true });
   }
