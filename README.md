@@ -35,10 +35,11 @@ its source, verify it in an isolated Docker preview, and deploy it on your own s
 | Stack | Walkthrough | What it shows |
 | :--- | :--- | :--- |
 | **Self-Hosted Setup (`v0.1.0-beta.9`)** | [Full Linux Setup Walkthrough (7:42)](https://youtu.be/bxu9Pg_ErQc) | One command (`bunx @wrenly/cli`) to Gitea, private registry, Coolify, Production PostgreSQL 17 (TLS), SSH verification & Ollama |
+| **GitHub Workflow (All Stacks)** | [Import Repo, Docker Edit & Reviewed PR (5:49)](https://youtu.be/quuN-EeRxM0) | Register an encrypted GitHub App, import an existing repo at an exact commit, edit safely in isolated Docker + Postgres, and push a clean branch without touching main |
 | **Laravel 13 + Inertia React** | [Obsidian Notes (2:48)](https://youtu.be/1Ryu9YxgBYY) | Design screenshot to isolated FrankenPHP + PHP 8.4 build, Artisan migration gating, and Coolify deploy |
 | **Next.js 16 + Drizzle** | [Folio Notes App (2:44)](https://youtu.be/e5MazgLS7Ho) | Single prompt to isolated Docker build, Dev/Prod PostgreSQL migration review, preview, and Coolify deploy |
 
-Browse all walkthroughs and guides at **[usewrenly.org/resources](https://usewrenly.org/resources)**.
+Browse all walkthroughs and guides at **[usewrenly.org/resources](https://usewrenly.org/resources)**, or inspect the generated demo repos: [obsidian-notes-laravel-demo](https://github.com/usewrenly/obsidian-notes-laravel-demo) and [folio-notes-nextjs-demo](https://github.com/usewrenly/folio-notes-nextjs-demo).
 
 ## Built around your choices
 
